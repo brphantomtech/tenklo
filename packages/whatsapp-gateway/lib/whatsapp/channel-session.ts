@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { Browsers, downloadMediaMessage, fetchLatestBaileysVersion, isJidBroadcast, isJidNewsletter, makeWASocket, proto as waProto } from 'baileys';
+import { Browsers, downloadMediaMessage, isJidBroadcast, isJidNewsletter, makeWASocket, proto as waProto } from 'baileys';
 
 import { ChannelLockedError, CommandError } from '../errors.js';
 import { mask } from '../logger.js';
@@ -11,6 +11,7 @@ import { ChannelLock } from './channel-lock.js';
 import { inboundMediaKey, lidsToResolve, mediaToDownload, receivedEventId, toReceivedPayload } from './inbound.js';
 import { canSendToGroup, classifyDisconnect, jidUser, pacingDelayMs, receiptStatus, reconnectDelayMs, typingDurationMs } from './rules.js';
 import { TtlCache } from './ttl-cache.js';
+import { WaVersionSource } from './wa-version.js';
 
 import type { ChannelStatus, ChannelStatusEvent, ChannelStatusReason } from '../contracts/index.js';
 import type { Config } from '../env.js';
@@ -90,6 +91,8 @@ export class ChannelSession {
     private correlationId: string = randomUUID();
     private qrAttempt = 0;
     private reconnectAttempt = 0;
+    /** Versão do WhatsApp Web anunciada na última conexão; vai no log das quedas. */
+    private version: WAVersion | undefined;
     private reconnectTimer: NodeJS.Timeout | undefined;
     private stopping = false;
     // Fechada para outra instância (ou esta, ao reiniciar) assumir: envios pendentes devem voltar para a fila.
@@ -282,7 +285,9 @@ export class ChannelSession {
 
     private async openSocket(): Promise<void> {
         const auth = this.auth!;
-        const version = await waVersion(this.log);
+        versionSource ??= new WaVersionSource(this.deps.logger);
+        const version = await versionSource.get();
+        this.version = version;
         const sock = makeWASocket({
             ...(version ? { version } : {}),
             auth: auth.state,
@@ -370,7 +375,7 @@ export class ChannelSession {
         if (this.stopping) return;
         const statusCode = (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         const decision = classifyDisconnect(statusCode, this.auth?.isRegistered() ?? false, this.reconnectAttempt);
-        this.log.info({ statusCode, decision }, 'conexão fechada');
+        this.log.info({ statusCode, decision, version: this.version?.join('.') }, 'conexão fechada');
 
         if (decision.action === 'restart') {
             this.state = 'connecting';
@@ -550,20 +555,8 @@ export class ChannelSession {
 
 // ---------------------------------------------------------------------------
 
-let cachedVersion: { version: WAVersion; at: number } | undefined;
-
-/** Versão do WhatsApp Web, atualizada a cada 6h. Versão desatualizada faz o WhatsApp recusar a conexão. */
-async function waVersion(log: Logger): Promise<WAVersion | undefined> {
-    if (cachedVersion && Date.now() - cachedVersion.at < 6 * 3600_000) return cachedVersion.version;
-    try {
-        const { version, error } = await fetchLatestBaileysVersion();
-        if (!error) cachedVersion = { version, at: Date.now() };
-        return version;
-    } catch (err) {
-        log.warn({ err }, 'não foi possível obter a versão mais recente do WhatsApp Web; usando a padrão da Baileys');
-        return cachedVersion?.version;
-    }
-}
+/** Uma para o processo: todos os canais anunciam a mesma versão. */
+let versionSource: WaVersionSource | undefined;
 
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
