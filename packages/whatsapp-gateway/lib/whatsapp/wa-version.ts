@@ -29,10 +29,11 @@ export class WaVersionSource {
     async get(): Promise<WAVersion | undefined> {
         const now = this.now();
         const fresh = this.good && now - this.good.at < REFRESH_MS;
-        if (!fresh && now - this.lastAttempt >= RETRY_MS) {
-            this.inFlight ??= this.refresh().finally(() => (this.inFlight = undefined));
-            await this.inFlight;
+        if (!fresh && !this.inFlight && now - this.lastAttempt >= RETRY_MS) {
+            this.inFlight = this.refresh().finally(() => (this.inFlight = undefined));
         }
+        // Quem chega durante a busca espera por ela: sem versão, a Baileys anunciaria a padrão, recusada com 405.
+        if (this.inFlight) await this.inFlight;
         return this.good?.version;
     }
 
