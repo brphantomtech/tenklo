@@ -11,10 +11,10 @@ Pushing to `master` deploys it: `.github/workflows/deploy-tenklo.yml` runs on a 
 
 Set in the GitHub `production` environment (Settings → Environments), never in the repository:
 
-- Variables: `TENKLO_API_URL`, `TENKLO_APP_URL`, `TENKLO_CONNECT_URL`, optionally `NPM_NETWORK` (default `nginx-proxy-manager_default`).
+- Variables: `TENKLO_API_URL`, `TENKLO_APP_URL`, `TENKLO_CONNECT_URL`, `TENKLO_BIND_IP` (the host's private address the reverse proxy reaches), optionally `TENKLO_PORT_API` (8094), `TENKLO_PORT_CONNECT` (8095) and `TENKLO_PORT_DOCS` (8096).
 - Secrets: `DB_PASSWORD`, `ENCRYPTION_KEY`, `SESSION_SECRET`, `RESEND_API_KEY` (sending access, for `noreply@tenklo.dev`), `WHATSAPP_GATEWAY_SECRET`, `WHATSAPP_SESSION_ENCRYPTION_KEY`, `WHATSAPP_S3_ACCESS_KEY`, `WHATSAPP_S3_SECRET_KEY`, `TELEGRAM_GATEWAY_SECRET`.
 
-`deploy.sh` writes them to `/root/tenklo/deploy/.env` (mode 600) on every deploy, so a change takes effect on the next run.
+`deploy.sh` writes them to `/opt/tenklo/deploy/.env` (mode 600) on every deploy, so a change takes effect on the next run.
 
 Rotating `SESSION_SECRET` signs everyone out of the dashboard and voids pending password-reset links; nothing else.
 
@@ -22,9 +22,11 @@ Do not rotate `ENCRYPTION_KEY` or `WHATSAPP_SESSION_ENCRYPTION_KEY` casually: th
 
 ## Host
 
-- Docker (the snap package: the build context must stay under `/root`, which is why the runner lives in `/root/actions-runner`).
-- Nginx Proxy Manager, whose network the server and the docs join, publishes `api`, `app` and `connect` to the server's ports 3003 and 3009, and `docs` to `tenklo-docs:3000`.
-- The GitHub Actions runner as a systemd service, label `tenklo-production`.
+`STV-STACKCHAT-1` (`10.15.0.120`, private network), shared with StackChat production.
+
+- Docker (`docker.io`) and Compose v2. The deploy runs as `edson-websofter`, in the `docker` group, and owns `/opt/tenklo`.
+- The GitHub Actions runner in `/opt/tenklo/actions-runner` as a systemd service, label `tenklo-production`.
+- Nginx Proxy Manager runs on another host (`10.15.0.103`, public `201.182.97.22`). Its proxy hosts send `api.tenklo.dev` and `app.tenklo.dev` to `http://10.15.0.120:8094`, `connect.tenklo.dev` to `:8095` and `docs.tenklo.dev` to `:8096` (Let's Encrypt, Force SSL, Websockets on). The `tenklo.dev` DNS (Cloudflare) points those names to the public address.
 
 ## Manual deploy
 

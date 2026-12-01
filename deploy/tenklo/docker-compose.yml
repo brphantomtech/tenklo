@@ -67,8 +67,12 @@ services:
             - WHATSAPP_GATEWAY_SECRET=${WHATSAPP_GATEWAY_SECRET}
             - TELEGRAM_GATEWAY_URL=http://tenklo-telegram:3011
             - TELEGRAM_GATEWAY_SECRET=${TELEGRAM_GATEWAY_SECRET}
-        # npm: the Nginx Proxy Manager network, which publishes the api, app and connect hosts.
-        networks: [tenklo, npm]
+        # The reverse proxy (Nginx Proxy Manager, on another host) reaches the api and app hosts on the first port and
+        # connect on the second, on the private address TENKLO_BIND_IP.
+        ports:
+            - ${TENKLO_BIND_IP:-127.0.0.1}:${TENKLO_PORT_API:-8094}:3003
+            - ${TENKLO_BIND_IP:-127.0.0.1}:${TENKLO_PORT_CONNECT:-8095}:3009
+        networks: [tenklo]
 
     # S3-compatible storage for the WhatsApp and Telegram media. Internal only.
     tenklo-s3:
@@ -142,12 +146,14 @@ services:
             - LOG_LEVEL=info
         networks: [tenklo]
 
-    # The documentation site (docs-site/), published by Nginx Proxy Manager as docs.tenklo.dev. Stateless.
+    # The documentation site (docs-site/), published by the reverse proxy as docs.tenklo.dev. Stateless.
     tenklo-docs:
         image: tenklo/docs:${TENKLO_IMAGE_TAG}
         container_name: tenklo-docs
         restart: always
-        networks: [npm]
+        ports:
+            - ${TENKLO_BIND_IP:-127.0.0.1}:${TENKLO_PORT_DOCS:-8096}:3000
+        networks: [tenklo]
 
 volumes:
     tenklo-db-data:
@@ -155,6 +161,3 @@ volumes:
 
 networks:
     tenklo:
-    npm:
-        external: true
-        name: ${NPM_NETWORK:-nginx-proxy-manager_default}
