@@ -58,10 +58,10 @@ describe('WaVersionSource', () => {
         expect(web).toHaveBeenCalledTimes(3);
     });
 
-    it('chamadas ao mesmo tempo dividem uma busca só', async () => {
+    it('chamadas ao mesmo tempo esperam a mesma busca e recebem a versão', async () => {
         const web = ok(WEB);
         const { src } = source([web]);
-        await Promise.all([src.get(), src.get(), src.get()]);
+        expect(await Promise.all([src.get(), src.get(), src.get()])).toEqual([WEB, WEB, WEB]);
         expect(web).toHaveBeenCalledTimes(1);
     });
 });
