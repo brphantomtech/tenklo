@@ -5,7 +5,7 @@
 set -euo pipefail
 
 REPO_DIR=$(git rev-parse --show-toplevel)
-DEPLOY_DIR=${TENKLO_DEPLOY_DIR:-/root/tenklo/deploy}
+DEPLOY_DIR=${TENKLO_DEPLOY_DIR:-/opt/tenklo/deploy}
 KEEP_IMAGES=${TENKLO_KEEP_IMAGES:-3}
 
 required=(
@@ -47,7 +47,7 @@ cp deploy/tenklo/docker-compose.yml "$DEPLOY_DIR/docker-compose.yml"
     umask 077
     {
         echo "TENKLO_IMAGE_TAG=$SHA"
-        for name in "${required[@]}" NPM_NETWORK; do
+        for name in "${required[@]}" TENKLO_BIND_IP TENKLO_PORT_API TENKLO_PORT_CONNECT TENKLO_PORT_DOCS; do
             if [ -n "${!name:-}" ]; then
                 # Single quotes keep compose from interpolating a `$` in a password.
                 printf "%s='%s'\n" "$name" "${!name}"
