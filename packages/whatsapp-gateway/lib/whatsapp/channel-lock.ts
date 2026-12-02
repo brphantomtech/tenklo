@@ -6,13 +6,23 @@ import type { Redis } from 'ioredis';
 const TTL_MS = 30_000;
 const HEARTBEAT_MS = 10_000;
 
-// Só renova ou apaga se o lock ainda for desta instância.
-const RENEW = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end`;
+/** Resultado do RENEW: o lock é de outra instância. */
+export const RENEW_LOST = 0;
+/** Resultado do RENEW: o lock tinha expirado e ninguém o pegou; voltou a ser desta instância. */
+export const RENEW_RETAKEN = 2;
+
+// Renova se o lock for desta instância. Se expirou sem ninguém pegar (o processo ou o host ficou parado mais que o TTL),
+// retoma: nenhuma outra instância abriu a sessão, porque abrir exige o lock. Só desiste quando outra instância é a dona.
+const RENEW = `local v = redis.call('get', KEYS[1])
+if v == ARGV[1] then redis.call('pexpire', KEYS[1], ARGV[2]) return 1 end
+if not v then redis.call('set', KEYS[1], ARGV[1], 'PX', ARGV[2]) return 2 end
+return 0`;
+// Só apaga se o lock ainda for desta instância.
 const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
 
 /**
  * Uma sessão da Baileys só pode estar aberta em uma instância (ARQUITETURA.md, 8.1).
- * O lock tem TTL e é renovado a cada 10s; se a instância travar ou cair, ele expira sozinho em 30s.
+ * O lock tem TTL e é renovado a cada 10s; se a instância cair, ele expira sozinho em 30s.
  */
 export class ChannelLock {
     private timer: NodeJS.Timeout | undefined;
@@ -38,8 +48,10 @@ export class ChannelLock {
         this.timer = setInterval(() => {
             this.redis
                 .eval(RENEW, 1, this.key, this.owner, TTL_MS)
-                .then((renewed) => {
-                    if (renewed === 0) {
+                .then((result) => {
+                    if (result === RENEW_RETAKEN) {
+                        this.logger.warn('o lock da sessão expirou sem outra instância assumir; retomado');
+                    } else if (result === RENEW_LOST) {
                         this.stopHeartbeat();
                         onLost();
                     }
