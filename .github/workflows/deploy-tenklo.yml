@@ -53,12 +53,14 @@ jobs:
               run: |
                   set -euo pipefail
                   docker build --build-arg git_hash="$TAG" -t "tenklo/base:$TAG" -f Dockerfile .
-                  docker build --build-arg BASE_IMAGE=tenklo/base --build-arg BASE_IMAGE_HASH="$TAG" -t "$REGISTRY_PREFIX-server:$TAG" -f Dockerfile.self_hosted .
-                  docker build -t "$REGISTRY_PREFIX-docs:$TAG" -f docs-site/Dockerfile .
+                  # The source label links each GHCR package to this repository, which is what lets the job's token push to it.
+                  docker build --build-arg BASE_IMAGE=tenklo/base --build-arg BASE_IMAGE_HASH="$TAG" --label "$SOURCE_LABEL" -t "$REGISTRY_PREFIX-server:$TAG" -f Dockerfile.self_hosted .
+                  docker build --label "$SOURCE_LABEL" -t "$REGISTRY_PREFIX-docs:$TAG" -f docs-site/Dockerfile .
                   docker push "$REGISTRY_PREFIX-server:$TAG"
                   docker push "$REGISTRY_PREFIX-docs:$TAG"
               env:
                   TAG: ${{ steps.tag.outputs.tag }}
+                  SOURCE_LABEL: org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
     deploy:
         needs: build
