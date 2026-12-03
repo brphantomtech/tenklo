@@ -1,11 +1,13 @@
 # Tenklo production deploy
 
-Pushing to `master` deploys it: `.github/workflows/deploy-tenklo.yml` runs on a self-hosted runner installed on the production host, builds `tenklo/server:<sha>` there and runs `deploy.sh`.
+Pushing to `master` deploys it: `.github/workflows/deploy-tenklo.yml` builds `ghcr.io/brphantomtech/tenklo-server:<sha>` and `tenklo-docs:<sha>` on a GitHub-hosted runner and pushes them to GHCR, then runs `deploy.sh` on the self-hosted runner installed on the production host, which pulls them.
+
+Never build images on the production host. It also runs StackChat production, with no swap: on 2026-12-02 a build there left a `next build` running for 13 hours after the job was cancelled, held the memory and made the host reread its disk at 3 GB/s.
 
 | File                 | What it is                                                                                                           |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `docker-compose.yml` | The stack: Postgres, Redis, server, WhatsApp and Telegram gateways, their S3 (RustFS) and the docs site. No secrets. |
-| `deploy.sh`          | Build, write the `.env` from the environment, `docker compose up`, health checks, media bucket, image pruning.       |
+| `deploy.sh`          | Pull, write the `.env` from the environment, `docker compose up`, health checks, media bucket, image pruning.        |
 
 ## Configuration
 

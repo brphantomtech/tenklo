@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Builds the Tenklo image from the checked-out commit and rolls the production stack forward.
-# Run by .github/workflows/deploy-tenklo.yml on the self-hosted runner, which is the production host.
+# Pulls the Tenklo images built by .github/workflows/deploy-tenklo.yml and rolls the production stack forward.
+# Run by that workflow on the self-hosted runner, which is the production host. It never builds: the host also runs
+# StackChat production, and a build there once took its memory for hours.
 # Configuration comes from the environment (the workflow maps the GitHub secrets and variables onto it).
 set -euo pipefail
 
 REPO_DIR=$(git rev-parse --show-toplevel)
 DEPLOY_DIR=${TENKLO_DEPLOY_DIR:-/opt/tenklo/deploy}
 KEEP_IMAGES=${TENKLO_KEEP_IMAGES:-3}
+REGISTRY_PREFIX=${REGISTRY_PREFIX:-ghcr.io/brphantomtech/tenklo}
 
-required=(
+# What goes into the stack's .env.
+settings=(
     TENKLO_API_URL TENKLO_APP_URL TENKLO_CONNECT_URL
     DB_PASSWORD ENCRYPTION_KEY SESSION_SECRET RESEND_API_KEY
     WHATSAPP_GATEWAY_SECRET WHATSAPP_SESSION_ENCRYPTION_KEY WHATSAPP_S3_ACCESS_KEY WHATSAPP_S3_SECRET_KEY
     TELEGRAM_GATEWAY_SECRET
 )
+required=(TENKLO_IMAGE_TAG GHCR_TOKEN "${settings[@]}")
 missing=()
 for name in "${required[@]}"; do
     [ -n "${!name:-}" ] || missing+=("$name")
@@ -30,14 +34,20 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 
 cd "$REPO_DIR"
-SHA=$(git rev-parse --short HEAD)
-echo "::group::Build tenklo/server:$SHA"
-DOCKER_BUILDKIT=1 docker build --build-arg git_hash="$SHA" -t "tenklo/base:$SHA" -f Dockerfile .
-docker build --build-arg BASE_IMAGE=tenklo/base --build-arg BASE_IMAGE_HASH="$SHA" -t "tenklo/server:$SHA" -t tenklo/server:latest -f Dockerfile.self_hosted .
-echo "::endgroup::"
-
-echo "::group::Build tenklo/docs:$SHA"
-DOCKER_BUILDKIT=1 docker build -t "tenklo/docs:$SHA" -t tenklo/docs:latest -f docs-site/Dockerfile .
+SHA=$TENKLO_IMAGE_TAG
+echo "::group::Pull tenklo/server:$SHA and tenklo/docs:$SHA"
+# A throwaway docker config, so the registry token isn't left in the runner user's home.
+DOCKER_CONFIG=$(mktemp -d)
+export DOCKER_CONFIG
+trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+echo "$GHCR_TOKEN" | docker login ghcr.io -u github-actions --password-stdin >/dev/null
+for image in server docs; do
+    docker pull -q "$REGISTRY_PREFIX-$image:$SHA"
+    # The compose file runs the local names.
+    docker tag "$REGISTRY_PREFIX-$image:$SHA" "tenklo/$image:$SHA"
+    docker tag "$REGISTRY_PREFIX-$image:$SHA" "tenklo/$image:latest"
+done
+docker logout ghcr.io >/dev/null
 echo "::endgroup::"
 
 echo "::group::Configure $DEPLOY_DIR"
@@ -47,7 +57,7 @@ cp deploy/tenklo/docker-compose.yml "$DEPLOY_DIR/docker-compose.yml"
     umask 077
     {
         echo "TENKLO_IMAGE_TAG=$SHA"
-        for name in "${required[@]}" TENKLO_BIND_IP TENKLO_PORT_API TENKLO_PORT_CONNECT TENKLO_PORT_DOCS; do
+        for name in "${settings[@]}" TENKLO_BIND_IP TENKLO_PORT_API TENKLO_PORT_CONNECT TENKLO_PORT_DOCS; do
             if [ -n "${!name:-}" ]; then
                 # Single quotes keep compose from interpolating a `$` in a password.
                 printf "%s='%s'\n" "$name" "${!name}"
@@ -135,11 +145,10 @@ docker exec tenklo-whatsapp node -e "
 echo "::endgroup::"
 
 echo "::group::Prune old images (keeping $KEEP_IMAGES)"
-for repo in tenklo/server tenklo/base tenklo/docs; do
+for repo in tenklo/server tenklo/base tenklo/docs "$REGISTRY_PREFIX-server" "$REGISTRY_PREFIX-docs"; do
     docker images "$repo" --format '{{.Tag}} {{.CreatedAt}}' | grep -v '^latest ' | sort -k2 -r | awk -v keep="$KEEP_IMAGES" 'NR > keep { print $1 }' |
         while read -r tag; do docker image rm "$repo:$tag" >/dev/null 2>&1 && echo "removed $repo:$tag" || true; done
 done
-docker builder prune -f --filter until=168h >/dev/null || true
 echo "::endgroup::"
 
 echo "Deployed tenklo/server:$SHA"
