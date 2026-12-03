@@ -1,7 +1,8 @@
 name: '[Tenklo] Deploy production'
 
-# Builds and deploys master to the production host. The job runs on the self-hosted runner installed on that host
-# (label tenklo-production), so the image is built where it runs and nothing is pushed to a registry.
+# Builds master's images on a GitHub-hosted runner, pushes them to GHCR and rolls the production stack forward on the
+# self-hosted runner installed on the production host (label tenklo-production). The host only pulls: it also runs
+# StackChat production, and a build there once took its memory for hours (2026-12-02).
 #
 # Configuration lives in the `production` environment:
 #   variables: TENKLO_API_URL, TENKLO_APP_URL, TENKLO_CONNECT_URL, TENKLO_BIND_IP
@@ -22,22 +23,63 @@ concurrency:
     group: deploy-tenklo-production
     cancel-in-progress: false
 
+env:
+    REGISTRY_PREFIX: ghcr.io/brphantomtech/tenklo
+
 jobs:
-    deploy:
+    build:
         if: github.repository == 'brphantomtech/tenklo'
-        runs-on: [self-hosted, tenklo-production]
-        environment:
-            name: production
-            url: ${{ vars.TENKLO_APP_URL }}
-        timeout-minutes: 90
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
         steps:
             - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
               with:
                   persist-credentials: false
 
-            - name: Build and deploy
+            - id: tag
+              run: echo "tag=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+            - name: Log in to GHCR
+              run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Build and push
+              run: |
+                  set -euo pipefail
+                  docker build --build-arg git_hash="$TAG" -t "tenklo/base:$TAG" -f Dockerfile .
+                  docker build --build-arg BASE_IMAGE=tenklo/base --build-arg BASE_IMAGE_HASH="$TAG" -t "$REGISTRY_PREFIX-server:$TAG" -f Dockerfile.self_hosted .
+                  docker build -t "$REGISTRY_PREFIX-docs:$TAG" -f docs-site/Dockerfile .
+                  docker push "$REGISTRY_PREFIX-server:$TAG"
+                  docker push "$REGISTRY_PREFIX-docs:$TAG"
+              env:
+                  TAG: ${{ steps.tag.outputs.tag }}
+
+    deploy:
+        needs: build
+        runs-on: [self-hosted, tenklo-production]
+        environment:
+            name: production
+            url: ${{ vars.TENKLO_APP_URL }}
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            packages: read
+        steps:
+            - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+              with:
+                  persist-credentials: false
+
+            - name: Deploy
               run: bash deploy/tenklo/deploy.sh
               env:
+                  TENKLO_IMAGE_TAG: ${{ needs.build.outputs.tag }}
+                  GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   TENKLO_API_URL: ${{ vars.TENKLO_API_URL }}
                   TENKLO_APP_URL: ${{ vars.TENKLO_APP_URL }}
                   TENKLO_CONNECT_URL: ${{ vars.TENKLO_CONNECT_URL }}
