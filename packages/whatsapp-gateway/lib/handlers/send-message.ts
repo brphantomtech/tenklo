@@ -16,6 +16,13 @@ import type { Redis } from 'ioredis';
 
 type SendCommand = CommandOf<'message.send'>;
 
+/** Texto que a pessoa "digita" antes do envio (o tempo do digitando é proporcional a ele). */
+function messageTextLength(content: SendCommand['payload']['content']): number {
+    if (content.kind === 'text') return content.text.length;
+    if (content.kind === 'poll') return content.poll.name.length + content.poll.options.reduce((sum, option) => sum + option.length, 0);
+    return content.caption?.length ?? 0;
+}
+
 type Outcome = { state: 'processing' } | { state: 'done'; providerMessageId: string; jid: string } | { state: 'failed'; code: ErrorCode; message: string };
 
 const DONE_TTL_S = 7 * 24 * 3600;
@@ -111,7 +118,7 @@ export async function handleSendMessage(command: SendCommand, info: AttemptInfo,
     try {
         const result = await session.send({
             recipient,
-            textLength: content.kind === 'text' ? content.text.length : (content.caption?.length ?? 0),
+            textLength: messageTextLength(content),
             buildContent: () => buildMessageContent(content, (key) => deps.storage.openMedia(key), deps.mediaMaxBytes),
             claim: async () => {
                 const ok = await redis.set(idemKey, JSON.stringify({ state: 'processing' } satisfies Outcome), 'EX', PROCESSING_TTL_S, 'NX');

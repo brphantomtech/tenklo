@@ -23,7 +23,7 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "$id": "https://contracts.stackchat.dev/v1/commands/channel.connect.json",
         "title": "ChannelConnectCommand",
-        "description": "Abre a sessão do canal. Sem sessão salva, o worker publica channel.qr até o pareamento. Fila: queue_<canal>.control.",
+        "description": "Abre a sessão do canal. WhatsApp por QR Code: sem sessão salva, o worker publica channel.qr até o pareamento. Telegram: o worker valida o token do bot e passa a receber as mensagens. Fila: queue_<canal>.control.",
         "type": "object",
         "additionalProperties": false,
         "required": ["version", "commandId", "correlationId", "tenantId", "channelId", "type", "payload", "createdAt"],
@@ -53,7 +53,15 @@
             "payload": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {
+                    "sealedBotToken": {
+                        "type": "string",
+                        "minLength": 40,
+                        "maxLength": 512,
+                        "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+                        "description": "Só Telegram: token do bot (BotFather) cifrado com a chave compartilhada CHANNEL_CREDENTIALS_KEY (README, seção Telegram). O core manda em todo pedido de conexão; o worker guarda para retomar a sessão sozinho. Nem cifrado vai para log."
+                    }
+                }
             },
             "createdAt": {
                 "$ref": "../common.json#/$defs/DateTime"
@@ -217,11 +225,11 @@
             "ChannelType": {
                 "title": "ChannelType",
                 "type": "string",
-                "enum": ["WHATSAPP_LIB", "WHATSAPP_OFC", "TELEGRAM", "INSTAGRAM"]
+                "enum": ["WHATSAPP_LIB", "WHATSAPP_OFC", "TELEGRAM", "INSTAGRAM", "WEBCHAT"]
             },
             "Recipient": {
                 "type": "object",
-                "description": "Destino da mensagem. Em contato, externalId aceita o JID ou só os dígitos do telefone com DDI (o worker resolve o JID real). Em grupo, é o JID do grupo (@g.us).",
+                "description": "Destino da mensagem. WhatsApp: em contato, o JID ou só os dígitos do telefone com DDI (o worker resolve o JID real); em grupo, o JID do grupo (@g.us). Telegram: id do chat (o do usuário, ou o do grupo ou canal, negativo).",
                 "additionalProperties": false,
                 "required": ["kind", "externalId"],
                 "properties": {
@@ -297,6 +305,54 @@
                     }
                 }
             },
+            "PollContent": {
+                "type": "object",
+                "description": "Enquete nativa do WhatsApp. Só WHATSAPP_LIB; os outros canais recusam com UNSUPPORTED_CONTENT. Os votos voltam no evento poll.vote, cifrados com messageSecret: quem guarda o segredo e abre os votos é o core, para que a enquete enviada por um produtor (Tenklo ou worker próprio) possa ter os votos recebidos pelo outro.",
+                "additionalProperties": false,
+                "required": ["kind", "poll"],
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "const": "poll"
+                    },
+                    "poll": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name", "options", "selectableCount", "messageSecret"],
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 255,
+                                "description": "A pergunta."
+                            },
+                            "options": {
+                                "type": "array",
+                                "minItems": 2,
+                                "maxItems": 12,
+                                "uniqueItems": true,
+                                "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                },
+                                "description": "As opções, na ordem de exibição. O voto identifica cada opção pelo SHA-256 do texto (UTF-8), então não podem se repetir."
+                            },
+                            "selectableCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 12,
+                                "description": "Quantas opções cada pessoa pode marcar: 1 = escolha única; 0 = quantas quiser. Não pode passar do número de opções."
+                            },
+                            "messageSecret": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9+/]{43}=$",
+                                "description": "32 bytes aleatórios em base64, gerados pelo core para esta mensagem. É a chave dos votos (ver poll.vote)."
+                            }
+                        }
+                    }
+                }
+            },
             "MessageContent": {
                 "title": "MessageContent",
                 "oneOf": [
@@ -305,6 +361,9 @@
                     },
                     {
                         "$ref": "#/$defs/MediaContent"
+                    },
+                    {
+                        "$ref": "#/$defs/PollContent"
                     }
                 ]
             },
@@ -318,6 +377,7 @@
                     "NOT_ON_WHATSAPP",
                     "INVALID_RECIPIENT",
                     "GROUP_SEND_FORBIDDEN",
+                    "RECIPIENT_BLOCKED",
                     "MEDIA_NOT_FOUND",
                     "MEDIA_TOO_LARGE",
                     "UNSUPPORTED_CONTENT",
@@ -368,10 +428,16 @@
                 "$ref": "events/message.received.json"
             },
             {
+                "$ref": "events/poll.vote.json"
+            },
+            {
                 "$ref": "events/groups.synced.json"
             },
             {
                 "$ref": "events/command.failed.json"
+            },
+            {
+                "$ref": "events/visitor.updated.json"
             }
         ]
     },
@@ -496,7 +562,7 @@
                         "properties": {
                             "externalId": {
                                 "type": "string",
-                                "description": "JID do número conectado."
+                                "description": "WhatsApp: JID do número conectado. Telegram: id do bot."
                             },
                             "phone": {
                                 "type": "string",
@@ -504,6 +570,11 @@
                             },
                             "name": {
                                 "type": "string"
+                            },
+                            "username": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_]{4,32}$",
+                                "description": "Telegram: @username do bot, sem o @ (link t.me/<username>)."
                             }
                         }
                     },
@@ -648,7 +719,8 @@
                             "properties": {
                                 "externalId": {
                                     "type": "string",
-                                    "pattern": "@g.us$"
+                                    "pattern": "^(.+@g\\.us|-[0-9]{1,20})$",
+                                    "description": "WhatsApp: JID do grupo (@g.us). Telegram: id do grupo ou canal (número negativo)."
                                 },
                                 "name": {
                                     "type": "string"
@@ -727,7 +799,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 128,
-                        "description": "Id da mensagem no WhatsApp."
+                        "description": "Id da mensagem no provedor. Telegram: <chatId>:<messageId>, porque o id da mensagem só é único dentro da conversa."
                     },
                     "chat": {
                         "type": "object",
@@ -743,7 +815,7 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 128,
-                                "description": "JID da conversa: o do contato (@s.whatsapp.net ou @lid) ou o do grupo (@g.us)."
+                                "description": "Id da conversa. WhatsApp: JID do contato (@s.whatsapp.net ou @lid) ou do grupo (@g.us). Telegram: id do chat (o do usuário na conversa individual; negativo em grupo)."
                             }
                         }
                     },
@@ -757,7 +829,7 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 128,
-                                "description": "JID do remetente (@s.whatsapp.net ou @lid)."
+                                "description": "Id do remetente. WhatsApp: JID (@s.whatsapp.net ou @lid). Telegram: id do usuário."
                             },
                             "phone": {
                                 "type": ["string", "null"],
@@ -767,13 +839,18 @@
                             "name": {
                                 "type": ["string", "null"],
                                 "maxLength": 256,
-                                "description": "Nome de exibição do remetente no WhatsApp (pushName), quando disponível."
+                                "description": "Nome de exibição do remetente (WhatsApp: pushName; Telegram: nome e sobrenome), quando disponível."
+                            },
+                            "username": {
+                                "type": ["string", "null"],
+                                "pattern": "^[A-Za-z0-9_]{4,32}$",
+                                "description": "Só Telegram: @username do remetente, sem o @, quando ele tem um. Opcional."
                             }
                         }
                     },
                     "sentAt": {
                         "$ref": "../common.json#/$defs/DateTime",
-                        "description": "Horário da mensagem segundo o WhatsApp."
+                        "description": "Horário da mensagem segundo o provedor."
                     },
                     "content": {
                         "type": "object",
@@ -903,6 +980,240 @@
                         "type": "string",
                         "maxLength": 500,
                         "description": "Texto técnico, sem conteúdo da mensagem."
+                    }
+                }
+            },
+            "occurredAt": {
+                "$ref": "../common.json#/$defs/DateTime"
+            }
+        }
+    },
+    {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$id": "https://contracts.stackchat.dev/v1/events/poll.vote.json",
+        "title": "PollVoteEvent",
+        "description": "Voto numa enquete enviada pelo core (PollContent). Cada voto traz a seleção completa da pessoa naquele momento: um voto novo da mesma pessoa na mesma enquete substitui o anterior, e a seleção vazia é a retirada do voto. O produtor não abre o voto: repassa a parte cifrada e os endereços com que ele pode ter sido cifrado, e o core decifra com o messageSecret da enquete. Votos do próprio número não são publicados. providerEventId = vote:<providerMessageId>.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "eventId", "correlationId", "tenantId", "channelId", "channelType", "type", "providerEventId", "payload", "occurredAt"],
+        "properties": {
+            "version": {
+                "type": "integer",
+                "const": 1
+            },
+            "eventId": {
+                "$ref": "../common.json#/$defs/Uuid"
+            },
+            "correlationId": {
+                "$ref": "../common.json#/$defs/Uuid",
+                "description": "Sempre um novo: o voto é espontâneo."
+            },
+            "tenantId": {
+                "$ref": "../common.json#/$defs/Uuid"
+            },
+            "channelId": {
+                "$ref": "../common.json#/$defs/Uuid"
+            },
+            "channelType": {
+                "$ref": "../common.json#/$defs/ChannelType"
+            },
+            "type": {
+                "type": "string",
+                "const": "poll.vote"
+            },
+            "providerEventId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^vote:.+$",
+                "description": "Chave de deduplicação no core. Sempre vote:<providerMessageId>."
+            },
+            "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["providerMessageId", "pollProviderMessageId", "chat", "from", "sentAt", "vote"],
+                "properties": {
+                    "providerMessageId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "description": "Id da mensagem do voto no provedor."
+                    },
+                    "pollProviderMessageId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "description": "Id da enquete votada: o providerMessageId que voltou no message.status SENT dela."
+                    },
+                    "chat": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "Conversa onde a mensagem chegou: o contato (conversa individual) ou o grupo.",
+                        "required": ["type", "externalId"],
+                        "properties": {
+                            "type": {
+                                "type": "string",
+                                "enum": ["contact", "group"]
+                            },
+                            "externalId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Id da conversa. WhatsApp: JID do contato (@s.whatsapp.net ou @lid) ou do grupo (@g.us). Telegram: id do chat (o do usuário na conversa individual; negativo em grupo)."
+                            }
+                        }
+                    },
+                    "from": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "Quem votou. Em conversa individual, o próprio contato; em grupo, o participante. Mesmas regras do from do message.received.",
+                        "required": ["externalId", "phone", "name"],
+                        "properties": {
+                            "externalId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Id do remetente. WhatsApp: JID (@s.whatsapp.net ou @lid). Telegram: id do usuário."
+                            },
+                            "phone": {
+                                "type": ["string", "null"],
+                                "pattern": "^[0-9]{8,15}$",
+                                "description": "Dígitos do telefone com DDI, quando o worker consegue resolver (inclusive a partir de um @lid); null quando não."
+                            },
+                            "name": {
+                                "type": ["string", "null"],
+                                "maxLength": 256,
+                                "description": "Nome de exibição do remetente (WhatsApp: pushName; Telegram: nome e sobrenome), quando disponível."
+                            }
+                        }
+                    },
+                    "sentAt": {
+                        "$ref": "../common.json#/$defs/DateTime",
+                        "description": "Horário do voto segundo o provedor (senderTimestampMs, quando vem). Entre dois votos da mesma pessoa, vale o mais recente."
+                    },
+                    "vote": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["encPayload", "encIv", "creatorJids", "voterJids"],
+                        "description": "O voto cifrado, como o WhatsApp entrega. Para abrir: k0 = HMAC-SHA256(chave = 32 bytes zero, messageSecret); k = HMAC-SHA256(chave = k0, pollProviderMessageId | criador | votante | \"Poll Vote\" | 0x01), textos em UTF-8; texto = AES-256-GCM(k, encIv, AAD = pollProviderMessageId | 0x00 | votante) sobre encPayload, com a tag nos 16 últimos bytes. O texto é o protobuf PollVoteMessage: campo 1 (bytes, repetido) = SHA-256 de cada opção marcada. Criador e votante são JIDs sem aparelho; o produtor manda os candidatos (telefone e @lid) e vale o par cuja tag confere.",
+                        "properties": {
+                            "encPayload": {
+                                "type": "string",
+                                "minLength": 4,
+                                "maxLength": 2048,
+                                "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+                                "description": "Texto cifrado + tag GCM, em base64."
+                            },
+                            "encIv": {
+                                "type": "string",
+                                "minLength": 4,
+                                "maxLength": 64,
+                                "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+                                "description": "IV do GCM (12 bytes), em base64."
+                            },
+                            "creatorJids": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 4,
+                                "uniqueItems": true,
+                                "items": {
+                                    "type": "string",
+                                    "minLength": 3,
+                                    "maxLength": 128
+                                },
+                                "description": "Endereços do número conectado (quem criou a enquete), o mais provável primeiro."
+                            },
+                            "voterJids": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 4,
+                                "uniqueItems": true,
+                                "items": {
+                                    "type": "string",
+                                    "minLength": 3,
+                                    "maxLength": 128
+                                },
+                                "description": "Endereços de quem votou, o mais provável primeiro."
+                            }
+                        }
+                    }
+                }
+            },
+            "occurredAt": {
+                "$ref": "../common.json#/$defs/DateTime"
+            }
+        }
+    },
+    {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$id": "https://contracts.stackchat.dev/v1/events/visitor.updated.json",
+        "title": "VisitorUpdatedEvent",
+        "description": "Dados do visitante do chat do site (webchat) mudaram: pré-chat preenchido, nova página ou idioma. Só o canal WEBCHAT publica. providerEventId = visitor:<uuid>.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "eventId", "correlationId", "tenantId", "channelId", "channelType", "type", "providerEventId", "payload", "occurredAt"],
+        "properties": {
+            "version": {
+                "type": "integer",
+                "const": 1
+            },
+            "eventId": {
+                "$ref": "../common.json#/$defs/Uuid"
+            },
+            "correlationId": {
+                "$ref": "../common.json#/$defs/Uuid",
+                "description": "O do comando que causou o evento; um novo quando o evento é espontâneo."
+            },
+            "tenantId": {
+                "$ref": "../common.json#/$defs/Uuid"
+            },
+            "channelId": {
+                "$ref": "../common.json#/$defs/Uuid"
+            },
+            "channelType": {
+                "$ref": "../common.json#/$defs/ChannelType"
+            },
+            "type": {
+                "type": "string",
+                "const": "visitor.updated"
+            },
+            "providerEventId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^visitor:.+$",
+                "description": "Chave de deduplicação no core: (channelId, providerEventId) é único. Sempre visitor:<uuid>."
+            },
+            "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["externalId", "name", "email", "pageUrl", "locale"],
+                "properties": {
+                    "externalId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "description": "Id do visitante no canal (v:<visitorId>), o mesmo de chat.externalId e from.externalId no message.received."
+                    },
+                    "name": {
+                        "type": ["string", "null"],
+                        "maxLength": 80,
+                        "description": "Nome informado no pré-chat; null quando não informado."
+                    },
+                    "email": {
+                        "type": ["string", "null"],
+                        "maxLength": 254,
+                        "description": "E-mail informado no pré-chat; null quando não informado."
+                    },
+                    "pageUrl": {
+                        "type": ["string", "null"],
+                        "maxLength": 2048,
+                        "description": "Página do site onde o visitante está; null quando desconhecida."
+                    },
+                    "locale": {
+                        "type": ["string", "null"],
+                        "maxLength": 35,
+                        "description": "Idioma do navegador (BCP 47, ex.: pt-BR); null quando desconhecido."
                     }
                 }
             },

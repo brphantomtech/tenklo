@@ -35,8 +35,11 @@ export const gatewayEventSchema = z.looseObject({
 });
 export type GatewayEvent = z.infer<typeof gatewayEventSchema>;
 
-/** The events a connection's webhooks receive, unchanged. channel.qr only matters to the Connect UI. */
-export const FORWARDED_EVENTS = new Set(['message.received', 'message.status', 'channel.status', 'groups.synced', 'command.failed']);
+/**
+ * The events a connection's webhooks receive, unchanged. channel.qr only matters to the Connect UI. poll.vote is
+ * forwarded still encrypted: only the caller holds the poll's messageSecret.
+ */
+export const FORWARDED_EVENTS = new Set(['message.received', 'message.status', 'poll.vote', 'channel.status', 'groups.synced', 'command.failed']);
 
 /** Session endings the number has to scan a new QR code to recover from. */
 const TERMINAL_REASONS = new Set(['LOGGED_OUT', 'SESSION_INVALID', 'BANNED']);
