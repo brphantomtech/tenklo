@@ -8,7 +8,17 @@ import { mask } from '../logger.js';
 import { keys } from '../storage/redis.js';
 import { loadSessionAuth, sessionPrefix } from './auth-state.js';
 import { ChannelLock } from './channel-lock.js';
-import { inboundMediaKey, lidsToResolve, mediaToDownload, receivedEventId, toReceivedPayload } from './inbound.js';
+import {
+    inboundMediaKey,
+    lidsToResolve,
+    mediaToDownload,
+    pollUpdateOf,
+    pollVoteEventId,
+    receivedEventId,
+    selfJids,
+    toPollVotePayload,
+    toReceivedPayload
+} from './inbound.js';
 import { canSendToGroup, classifyDisconnect, jidUser, pacingDelayMs, receiptStatus, reconnectDelayMs, typingDurationMs } from './rules.js';
 import { TtlCache } from './ttl-cache.js';
 import { WaVersionSource } from './wa-version.js';
@@ -471,6 +481,10 @@ export class ChannelSession {
                     const pn = await sock.signalRepository.lidMapping.getPNForLID(lid).catch(() => null);
                     if (pn) pnByLid.set(lid, pn);
                 }
+                if (pollUpdateOf(msg.message)) {
+                    await this.publishPollVote(msg, pnByLid);
+                    continue;
+                }
                 const result = toReceivedPayload(msg, pnByLid, undefined, this.selfAccount());
                 if (!result.publish) {
                     this.log.debug({ providerMessageId: msg.key.id, reason: result.reason }, 'mensagem recebida não publicada');
@@ -487,6 +501,17 @@ export class ChannelSession {
                 this.log.error({ err, providerMessageId: msg.key.id }, 'falha ao publicar mensagem recebida');
             }
         }
+    }
+
+    /** Voto numa enquete: vai cifrado para o core, que tem o segredo da enquete (contrato poll.vote). */
+    private async publishPollVote(msg: WAMessage, pnByLid: ReadonlyMap<string, string>): Promise<void> {
+        const result = toPollVotePayload(msg, selfJids(this.sock?.user), pnByLid);
+        if (!result.publish) {
+            this.log.debug({ providerMessageId: msg.key.id, reason: result.reason }, 'voto de enquete não publicado');
+            return;
+        }
+        const { payload } = result;
+        await this.deps.events.publish({ ...this.ctx, correlationId: randomUUID() }, 'poll.vote', pollVoteEventId(payload.providerMessageId), payload);
     }
 
     /** A mensagem própria saiu deste worker (envio do core), e não de outro aparelho do número? */
