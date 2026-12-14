@@ -4,7 +4,6 @@ import { mask } from '../logger.js';
 import {
     canSendToGroup,
     classifyDisconnect,
-    MAX_STREAM_ERROR_RECONNECTS,
     pacingDelayMs,
     parseRecipient,
     receiptStatus,
@@ -64,13 +63,12 @@ describe('classifyDisconnect', () => {
         expect(classifyDisconnect(408, true)).toEqual({ action: 'reconnect' });
     });
 
-    it('stream:error sem código (500) reconecta sem apagar a sessão', () => {
+    it('stream:error sem código (500) em sessão pareada sempre reconecta sem apagar a sessão', () => {
+        // Uma instabilidade do WhatsApp dá 500 em todas as reconexões por minutos; a sessão segue válida.
         expect(classifyDisconnect(500, true)).toEqual({ action: 'reconnect' });
-        expect(classifyDisconnect(500, true, MAX_STREAM_ERROR_RECONNECTS - 1)).toEqual({ action: 'reconnect' });
     });
 
-    it('500 que se repete nas reconexões, ou antes do pareamento, dá a sessão por inválida', () => {
-        expect(classifyDisconnect(500, true, MAX_STREAM_ERROR_RECONNECTS)).toMatchObject({ action: 'stop', reason: 'SESSION_INVALID', clearSession: true });
+    it('500 antes do pareamento dá a sessão por inválida', () => {
         expect(classifyDisconnect(500, false)).toMatchObject({ action: 'stop', reason: 'SESSION_INVALID', clearSession: true });
     });
 

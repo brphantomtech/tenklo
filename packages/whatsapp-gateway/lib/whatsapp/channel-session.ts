@@ -384,7 +384,7 @@ export class ChannelSession {
     private async onClose(error: unknown): Promise<void> {
         if (this.stopping) return;
         const statusCode = (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
-        const decision = classifyDisconnect(statusCode, this.auth?.isRegistered() ?? false, this.reconnectAttempt);
+        const decision = classifyDisconnect(statusCode, this.auth?.isRegistered() ?? false);
         this.log.info({ statusCode, decision, version: this.version?.join('.') }, 'conexão fechada');
 
         if (decision.action === 'restart') {
