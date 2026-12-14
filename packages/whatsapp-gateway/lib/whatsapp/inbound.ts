@@ -350,3 +350,95 @@ export function toReceivedPayload(
 }
 
 export const receivedEventId = (providerMessageId: string): string => `received:${providerMessageId}`;
+
+// ---------------------------------------------------------------------------
+// Voto em enquete -> payload do evento poll.vote
+// ---------------------------------------------------------------------------
+
+export type PollVotePayload = EventPayload<'poll.vote'>;
+export type PollVoteResult = { publish: true; payload: PollVotePayload } | { publish: false; reason: string };
+
+const JID_CANDIDATES_MAX = 4;
+/** De 1 a 4 endereços (o schema vira tupla no TypeScript gerado). */
+type JidCandidates = PollVotePayload['vote']['voterJids'];
+
+/** O voto cifrado da mensagem, se ela é um voto de enquete. */
+export function pollUpdateOf(raw: Msg | null | undefined): proto.Message.IPollUpdateMessage | undefined {
+    if (!raw) return undefined;
+    return unwrap(raw).pollUpdateMessage ?? undefined;
+}
+
+function uniqueJids(...jids: Array<string | null | undefined>): string[] {
+    const out: string[] = [];
+    for (const raw of jids) {
+        const jid = normalizeJid(raw);
+        if (jid && !jid.endsWith('@g.us') && !out.includes(jid)) out.push(jid);
+    }
+    return out.slice(0, JID_CANDIDATES_MAX);
+}
+
+const toBase64 = (bytes: Uint8Array | null | undefined): string => (bytes?.length ? Buffer.from(bytes).toString('base64') : '');
+
+/** Endereços do número conectado com que o WhatsApp pode ter cifrado o voto (o de telefone primeiro). */
+export function selfJids(user: { id?: string | null; lid?: string | null } | null | undefined): string[] {
+    return uniqueJids(user?.id, user?.lid);
+}
+
+/**
+ * Monta o poll.vote de um pollUpdateMessage recebido de um contato. O voto segue cifrado: quem abre é o core, com o
+ * segredo da enquete. Vão os endereços candidatos do votante e do criador (telefone e @lid), porque o WhatsApp cifra
+ * com um deles e só a tag do GCM diz qual: primeiro o que a Baileys usaria (o alternativo, depois o principal).
+ * Votos do próprio número (outro aparelho), status, canais e mensagens sem a enquete ou sem a parte cifrada são
+ * descartados.
+ */
+export function toPollVotePayload(
+    msg: InboundMessage,
+    creatorJids: readonly string[],
+    pnByLid: ReadonlyMap<string, string> = new Map(),
+    now: () => Date = () => new Date()
+): PollVoteResult {
+    const { key } = msg;
+    if (key.fromMe) return { publish: false, reason: 'própria' };
+    if (!key.id) return { publish: false, reason: 'sem id' };
+    const remote = key.remoteJid ?? '';
+    if (remote.endsWith('@broadcast')) return { publish: false, reason: 'status ou broadcast' };
+    if (remote.endsWith('@newsletter')) return { publish: false, reason: 'canal' };
+
+    const update = pollUpdateOf(msg.message);
+    if (!update) return { publish: false, reason: 'não é voto' };
+    const pollProviderMessageId = update.pollCreationMessageKey?.id;
+    if (!pollProviderMessageId) return { publish: false, reason: 'voto sem a enquete' };
+    const encPayload = toBase64(update.vote?.encPayload);
+    const encIv = toBase64(update.vote?.encIv);
+    if (!encPayload || !encIv) return { publish: false, reason: 'voto sem a parte cifrada' };
+    const creators = creatorJids.slice(0, JID_CANDIDATES_MAX);
+    if (!creators.length) return { publish: false, reason: 'número conectado desconhecido' };
+
+    const isGroup = remote.endsWith('@g.us');
+    const chatJid = normalizeJid(remote);
+    if (!chatJid || (!isGroup && !isPn(chatJid) && !isLid(chatJid))) return { publish: false, reason: 'conversa não suportada' };
+
+    const [primaryRaw, altRaw] = isGroup ? [key.participant, key.participantAlt] : [key.remoteJid, key.remoteJidAlt];
+    const voter = resolveUser(primaryRaw, altRaw, pnByLid);
+    if (!voter.externalId) return { publish: false, reason: 'remetente desconhecido' };
+    const primary = normalizeJid(primaryRaw);
+    const voterJids = uniqueJids(altRaw, primaryRaw, isLid(primary) ? pnByLid.get(primary) : undefined);
+    if (!voterJids.length) return { publish: false, reason: 'remetente desconhecido' };
+
+    const senderMs = toNumber(update.senderTimestampMs as number | { toNumber(): number } | null | undefined);
+    const sentAt = senderMs ? new Date(senderMs) : (timestamp(msg.messageTimestamp) ?? now());
+    const name = msg.pushName?.trim();
+    return {
+        publish: true,
+        payload: {
+            providerMessageId: key.id,
+            pollProviderMessageId,
+            chat: { type: isGroup ? 'group' : 'contact', externalId: isGroup ? chatJid : voter.externalId },
+            from: { externalId: voter.externalId, phone: voter.phone, name: name ? truncate(name, NAME_MAX) : null },
+            sentAt: sentAt.toISOString(),
+            vote: { encPayload, encIv, creatorJids: creators as JidCandidates, voterJids: voterJids as JidCandidates }
+        }
+    };
+}
+
+export const pollVoteEventId = (providerMessageId: string): string => `vote:${providerMessageId}`;
