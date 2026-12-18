@@ -14,6 +14,7 @@ import { getAgentSessionMcp, postAgentSessionMcp } from './controllers/agent/mcp
 import { postAgentSessions } from './controllers/agent/postSessions.js';
 import appAuthController from './controllers/appAuth.controller.js';
 import { getPublicWhatsAppQrAuthorization } from './controllers/auth/getWhatsAppQr.js';
+import { getPublicMetaEmbeddedSignup, postPublicMetaEmbeddedSignup } from './controllers/auth/metaEmbeddedSignup.js';
 import { postPublicApiKeyAuthorization } from './controllers/auth/postApiKey.js';
 import { postPublicAwsSigV4Authorization } from './controllers/auth/postAwsSigV4.js';
 import { postPublicBasicAuthorization } from './controllers/auth/postBasic.js';
@@ -80,6 +81,7 @@ import { getPublicIntegrationFunctions } from './controllers/integrations/unique
 import { getPublicIntegration } from './controllers/integrations/uniqueKey/getIntegration.js';
 import { patchPublicIntegration } from './controllers/integrations/uniqueKey/patchIntegration.js';
 import { getConnectionToolsMcp, postConnectionToolsMcp, requireConnectionMcp } from './controllers/mcp/connectionTools.js';
+import { getPublicMetaWebhook, postPublicMetaWebhook } from './controllers/meta/webhook.js';
 import oauthController from './controllers/oauth.controller.js';
 import { getPublicProvider } from './controllers/providers/getProvider.js';
 import { getPublicProviders } from './controllers/providers/getProviders.js';
@@ -102,6 +104,13 @@ import { allPublicV1, requireV1Passthrough } from './controllers/v1/getV1.js';
 import { postWebhook } from './controllers/webhook/environmentUuid/postWebhook.js';
 import { getPublicWhatsAppMedia } from './controllers/whatsapp/getMedia.js';
 import { getPublicWhatsAppStatus } from './controllers/whatsapp/getStatus.js';
+import {
+    deletePublicChannelTemplate,
+    getPublicChannelCosts,
+    getPublicChannelTemplates,
+    getPublicChannelWindow,
+    postPublicChannelTemplate
+} from './controllers/whatsapp/metaChannel.js';
 import { postPublicWhatsAppGroupsSync } from './controllers/whatsapp/postGroupsSync.js';
 import { postPublicWhatsAppMedia } from './controllers/whatsapp/postMedia.js';
 import { postPublicWhatsAppMessage } from './controllers/whatsapp/postMessages.js';
@@ -279,10 +288,19 @@ publicAPI.route('/auth/whatsapp-qr/:providerConfigKey').post(connectSessionOrPub
 publicAPI
     .route('/auth/whatsapp-qr/:providerConfigKey/:sessionId')
     .get(connectSessionOrPublicAuth, auditPolledConnectionCreated, getPublicWhatsAppQrAuthorization);
+publicAPI
+    .route('/auth/meta-embedded-signup/:providerConfigKey')
+    .get(connectSessionOrPublicAuth, getPublicMetaEmbeddedSignup)
+    .post(connectSessionOrPublicAuth, auditConnectionCreated, postPublicMetaEmbeddedSignup);
 publicAPI.route('/auth/signature/:providerConfigKey').post(connectSessionOrPublicAuth, auditConnectionCreated, postPublicSignatureAuthorization);
 publicAPI.route('/auth/unauthenticated/:providerConfigKey').post(connectSessionOrPublicAuth, auditConnectionCreated, postPublicUnauthenticated);
 
 publicAPI.route('/webhook/:environmentUuid/:providerConfigKey').post(webhookIngressRateLimit, postWebhook);
+// Meta's webhooks (whatsapp-cloud, instagram-direct): the GET is the callback verification, the POST is signed with the app secret.
+publicAPI
+    .route('/meta/webhook/:environmentUuid/:providerConfigKey')
+    .get(webhookIngressRateLimit, getPublicMetaWebhook)
+    .post(webhookIngressRateLimit, postPublicMetaWebhook);
 
 publicAPI.use('/providers', jsonContentTypeMiddleware);
 publicAPI.route('/providers').get(connectSessionOrEnvAuth, withEnvironmentTarget, acceptLanguageMiddleware, getPublicProviders);
@@ -532,6 +550,14 @@ for (const base of ['/channels', '/whatsapp']) {
     publicAPI.route(`${base}/groups/sync`).post(envAuth, can('environment:whatsapp'), postPublicWhatsAppGroupsSync);
     publicAPI.route(`${base}/status`).get(envAuth, can('environment:whatsapp'), getPublicWhatsAppStatus);
 }
+// What only the Meta channels have: templates (whatsapp-cloud), the customer service window and the costs Meta billed.
+publicAPI
+    .route('/channels/templates')
+    .get(envAuth, can('environment:whatsapp'), getPublicChannelTemplates)
+    .post(envAuth, can('environment:whatsapp'), jsonContentTypeMiddleware, postPublicChannelTemplate)
+    .delete(envAuth, can('environment:whatsapp'), deletePublicChannelTemplate);
+publicAPI.route('/channels/window').get(envAuth, can('environment:whatsapp'), getPublicChannelWindow);
+publicAPI.route('/channels/costs').get(envAuth, can('environment:whatsapp'), getPublicChannelCosts);
 publicAPI.route('/whatsapp/sessions/import').post(envAuth, can('environment:whatsapp'), jsonContentTypeMiddleware, postPublicWhatsAppSessionImport);
 
 // Proxy
