@@ -137,6 +137,17 @@ import type {
 import type { DeleteInvite, GetInvite, PostInvite } from './invitations/api.js';
 import type { GetOperation, PostInsights, SearchFilters, SearchMessages, SearchOperations } from './logs/api.js';
 import type { GetConnectionToolsMcp, PostConnectionToolsMcp } from './mcp/api.js';
+import type {
+    DeletePublicChannelTemplate,
+    GetPublicChannelCosts,
+    GetPublicChannelTemplates,
+    GetPublicChannelWindow,
+    GetPublicMetaEmbeddedSignup,
+    GetPublicMetaWebhook,
+    PostPublicChannelTemplate,
+    PostPublicMetaEmbeddedSignup,
+    PostPublicMetaWebhook
+} from './meta-channels/api.js';
 import type { GetMeta } from './meta/api.js';
 import type { DeleteMFA, GetMFAStatus, PostMFAActivation, PostMFAEnrollment, PostMFALoginVerification, PostMFARecoveryCodes } from './mfa/api.js';
 import type { GetPlainHmac } from './plain/api.js';
@@ -240,6 +251,15 @@ export type PublicApiEndpoints =
     | PostPublicWhatsAppGroupsSync
     | GetPublicWhatsAppStatus
     | PostPublicWhatsAppSessionImport
+    | GetPublicChannelTemplates
+    | PostPublicChannelTemplate
+    | DeletePublicChannelTemplate
+    | GetPublicChannelWindow
+    | GetPublicChannelCosts
+    | GetPublicMetaEmbeddedSignup
+    | PostPublicMetaEmbeddedSignup
+    | GetPublicMetaWebhook
+    | PostPublicMetaWebhook
     | PostPublicConnection
     | PatchPublicConnection
     | PostPublicSyncStart
