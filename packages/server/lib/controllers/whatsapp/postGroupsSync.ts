@@ -23,6 +23,10 @@ export const postPublicWhatsAppGroupsSync = asyncWrapperWithEnvironment<PostPubl
         sendWhatsAppApiError(res, resolved.error);
         return;
     }
+    if (resolved.value.meta) {
+        res.status(400).send({ error: { code: 'unsupported_by_channel', message: 'The Meta channels have no groups to sync' } });
+        return;
+    }
 
     const sent = await sendGatewayCommand(
         { tenantId: environment.uuid, channelId: resolved.value.sessionId, gateway: resolved.value.gateway },

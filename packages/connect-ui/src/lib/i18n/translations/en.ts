@@ -47,6 +47,18 @@ const en = {
         resourceCapped: 'You have reached the maximum number of connections allowed. Please reach out to the admin.',
         invalidPreconfigured: 'A pre-configured field set by the administrator is invalid, please reach out to support.'
     },
+    metaSignup: {
+        title: 'Connect your WhatsApp Business number',
+        step1: 'Sign in with the Facebook account that manages your business.',
+        step2: 'Pick or create your business, WhatsApp Business Account and phone number.',
+        step3: 'Verify the number with the code Meta sends, then confirm.',
+        button: 'Continue with Facebook',
+        connecting: 'Connecting your number...',
+        loading: 'Loading Meta sign-up...',
+        cancelled: 'The sign-up was closed before it ended. Please try again.',
+        failed: 'The number could not be connected. Please try again.',
+        notConfigured: 'This integration is not set up for WhatsApp sign-up yet. Please reach out to support.'
+    },
     whatsapp: {
         title: 'Scan the QR code with WhatsApp',
         step1: 'Open WhatsApp on your phone.',

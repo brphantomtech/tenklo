@@ -50,6 +50,18 @@ const de: Translation = {
         resourceCapped: 'Sie haben die maximale Anzahl erlaubter Verbindungen erreicht. Bitte wenden Sie sich an den Administrator.',
         invalidPreconfigured: 'Ein vom Administrator festgelegtes vorkonfiguriertes Feld ist ungültig, bitte wenden Sie sich an den Support'
     },
+    metaSignup: {
+        title: 'Verbinden Sie Ihre WhatsApp-Business-Nummer',
+        step1: 'Melden Sie sich mit dem Facebook-Konto an, das Ihr Unternehmen verwaltet.',
+        step2: 'Wählen oder erstellen Sie Ihr Unternehmen, Ihr WhatsApp-Business-Konto und Ihre Telefonnummer.',
+        step3: 'Bestätigen Sie die Nummer mit dem Code von Meta.',
+        button: 'Weiter mit Facebook',
+        connecting: 'Ihre Nummer wird verbunden...',
+        loading: 'Meta-Anmeldung wird geladen...',
+        cancelled: 'Die Anmeldung wurde vor dem Ende geschlossen. Bitte versuchen Sie es erneut.',
+        failed: 'Die Nummer konnte nicht verbunden werden. Bitte versuchen Sie es erneut.',
+        notConfigured: 'Diese Integration ist noch nicht für die WhatsApp-Anmeldung eingerichtet. Bitte wenden Sie sich an den Support.'
+    },
     whatsapp: {
         title: 'Scanne den QR-Code mit WhatsApp',
         step1: 'Öffne WhatsApp auf deinem Telefon.',

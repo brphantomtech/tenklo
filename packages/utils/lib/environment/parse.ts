@@ -843,6 +843,15 @@ const ENVS_SHAPE = z.object({
     TELEGRAM_GATEWAY_URL: z.url().optional(),
     // Shared with the gateway: authenticates the commands and events, and seals the bot tokens sent to it.
     TELEGRAM_GATEWAY_SECRET: z.string().min(32).optional(),
+    // Meta channels (whatsapp-cloud and instagram-direct): the Graph API version they call.
+    META_GRAPH_API_VERSION: z
+        .string()
+        .regex(/^v\d+\.\d+$/)
+        .optional()
+        .default('v24.0'),
+    // The WhatsApp Cloud API rate card, to record what each message costs (passed on at cost): JSON
+    // {"currency":"USD","markets":{"BR":{"marketing":0.0625,"utility":0.0068,"authentication":0.0068}},"default":{...}}.
+    META_WHATSAPP_RATE_CARD: z.string().optional(),
 
     // Internal service auth (orchestrator / jobs). All optional so a default image is a no-op.
     NANGO_INTERNAL_AUTH_TOKEN: z.string().optional(),
