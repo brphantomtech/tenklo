@@ -79,6 +79,7 @@ import { getPublicIntegrationFunction } from './controllers/integrations/uniqueK
 import { getPublicIntegrationFunctions } from './controllers/integrations/uniqueKey/functions/getFunctions.js';
 import { getPublicIntegration } from './controllers/integrations/uniqueKey/getIntegration.js';
 import { patchPublicIntegration } from './controllers/integrations/uniqueKey/patchIntegration.js';
+import { postPublicLlmMessage } from './controllers/llm/postMessages.js';
 import { getConnectionToolsMcp, postConnectionToolsMcp, requireConnectionMcp } from './controllers/mcp/connectionTools.js';
 import oauthController from './controllers/oauth.controller.js';
 import { getPublicProvider } from './controllers/providers/getProvider.js';
@@ -533,6 +534,9 @@ for (const base of ['/channels', '/whatsapp']) {
     publicAPI.route(`${base}/status`).get(envAuth, can('environment:whatsapp'), getPublicWhatsAppStatus);
 }
 publicAPI.route('/whatsapp/sessions/import').post(envAuth, can('environment:whatsapp'), jsonContentTypeMiddleware, postPublicWhatsAppSessionImport);
+
+// LLM connector: one completion through an anthropic or openai connection, in one shape whatever the provider.
+publicAPI.route('/llm/messages').post(envAuth, can('environment:proxy'), jsonContentTypeMiddleware, postPublicLlmMessage);
 
 // Proxy
 publicAPI.route('/proxy{/*splat}').all(envAuth, can('environment:proxy'), upload.any(), allPublicProxy);

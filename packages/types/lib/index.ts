@@ -72,6 +72,7 @@ export type * from './oauthSessions/db.js';
 export type * from './oauth-server/api.js';
 export type * from './auth/http.api.js';
 export type * from './whatsapp/api.js';
+export type * from './llm/api.js';
 export type * from './deploy/api.js';
 export type * from './deploy/index.js';
 export type * from './deploy/incomingFlow.js';
