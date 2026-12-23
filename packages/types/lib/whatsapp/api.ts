@@ -1,5 +1,6 @@
 import type { ApiEndpoint, ApiError, Endpoint } from '../api.js';
 import type { NoAudit } from '../audit-trail/event.js';
+import type { ChannelTemplateContent } from '../meta-channels/api.js';
 
 /** An event of the whatsapp-gateway (StackChat channel contract envelope). Internal: only the gateway calls it. */
 export type PostInternalWhatsAppEvent = Endpoint<{
@@ -63,7 +64,8 @@ type WhatsAppConnectionError =
     | ApiError<'invalid_headers'>
     | ApiError<'unknown_connection'>
     | ApiError<'invalid_connection'>
-    | ApiError<'whatsapp_gateway_unavailable'>;
+    | ApiError<'whatsapp_gateway_unavailable'>
+    | ApiError<'unsupported_by_channel'>;
 
 export type PostPublicWhatsAppMessage = ApiEndpoint<{
     Audit: NoAudit;
@@ -74,10 +76,24 @@ export type PostPublicWhatsAppMessage = ApiEndpoint<{
         /** Returned in the message.status webhooks. Generated when missing. */
         messageId?: string | undefined;
         to: WhatsAppRecipient;
-        content: WhatsAppMessageContent;
+        /** template: whatsapp-cloud only; poll: whatsapp-web only. */
+        content: WhatsAppMessageContent | ChannelTemplateContent;
+        /** The quoted message (providerMessageId), on the Meta channels. */
+        replyTo?: string | undefined;
+        /** instagram-direct only: HUMAN_AGENT answers up to 7 days after the contact's last message (needs Meta's Human Agent permission). */
+        tag?: 'HUMAN_AGENT' | undefined;
     };
-    Success: { messageId: string; commandId: string };
-    Error: WhatsAppConnectionError | ApiError<'invalid_body'> | ApiError<'unknown_media'>;
+    /** providerMessageId: the id Meta gave the message (Meta channels, which send right away). */
+    Success: {
+        messageId: string;
+        commandId: string;
+        providerMessageId?: string | undefined;
+        /** Meta channels: FAILED when Meta refused the message right away (also sent as a message.status webhook). */
+        status?: 'FAILED' | undefined;
+        errorCode?: string | undefined;
+        errorMessage?: string | undefined;
+    };
+    Error: WhatsAppConnectionError | ApiError<'invalid_body'> | ApiError<'unknown_media'> | ApiError<'meta_api_error'>;
 }>;
 
 export type PostPublicWhatsAppMedia = ApiEndpoint<{

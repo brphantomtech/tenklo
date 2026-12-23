@@ -16,6 +16,8 @@ import type {
     ConnectionConfig,
     ErrorHandler,
     JwtCredentials,
+    MetaEmbeddedSignupConfig,
+    MetaEmbeddedSignupResult,
     OAuth2ClientCredentials,
     OAuthCredentialsOverride,
     SignatureCredentials,
@@ -437,6 +439,34 @@ export default class Nango {
         const url = this.hostBaseUrl + `/auth/whatsapp-qr/${providerConfigKey}/${encodeURIComponent(sessionId)}${this.toQueryString(null, connectionConfig)}`;
         const res = await fetch(url, { method: 'GET' });
         return await this.whatsappQrResponse<WhatsAppQrPairingStatus>(res);
+    }
+
+    /**
+     * The Meta app and configuration to run Meta's Embedded Signup with, for integrations of the whatsapp-cloud provider.
+     * Load Meta's JS SDK with `app_id`, then call `FB.login` with `config_id`, and hand the result to {@link metaEmbeddedSignupComplete}.
+     * @param providerConfigKey - The integration ID
+     */
+    public async metaEmbeddedSignupConfig(providerConfigKey: string, connectionConfig?: ConnectionConfig): Promise<MetaEmbeddedSignupConfig> {
+        const url = this.hostBaseUrl + `/auth/meta-embedded-signup/${providerConfigKey}${this.toQueryString(null, connectionConfig)}`;
+        const res = await fetch(url, { method: 'GET' });
+        return await this.whatsappQrResponse<MetaEmbeddedSignupConfig>(res);
+    }
+
+    /**
+     * Ends an Embedded Signup: Tenklo exchanges the code, onboards the WhatsApp number and creates the connection.
+     * @param providerConfigKey - The integration ID
+     * @param result - The FB.login code and the WA_EMBEDDED_SIGNUP session info (waba_id, phone_number_id, event)
+     * @param options - Optional. The connection ID (not with a connect session) and connection config
+     */
+    public async metaEmbeddedSignupComplete(
+        providerConfigKey: string,
+        result: MetaEmbeddedSignupResult,
+        options?: { connectionId?: string; connectionConfig?: ConnectionConfig }
+    ): Promise<AuthSuccess> {
+        const url =
+            this.hostBaseUrl + `/auth/meta-embedded-signup/${providerConfigKey}${this.toQueryString(options?.connectionId ?? null, options?.connectionConfig)}`;
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) });
+        return await this.whatsappQrResponse<AuthSuccess>(res);
     }
 
     private async whatsappQrResponse<T>(res: Response): Promise<T> {

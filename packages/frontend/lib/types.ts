@@ -12,6 +12,9 @@ export type AuthErrorType =
     | 'resource_capped'
     | 'whatsapp_gateway_unavailable'
     | 'whatsapp_pairing_failed'
+    | 'missing_meta_app'
+    | 'meta_signup_failed'
+    | 'meta_signup_cancelled'
     | 'unknown_error';
 
 export type AuthResult = ConnectionResponseSuccess;
@@ -144,6 +147,24 @@ export interface WhatsAppQrPairing {
     qr_expires_at: string | null;
     /** Why the pairing failed, while status is failed. */
     error: string | null;
+}
+
+/** What Meta's Embedded Signup needs (whatsapp-cloud integrations): the Meta app and its Facebook Login for Business configuration. */
+export interface MetaEmbeddedSignupConfig {
+    app_id: string;
+    config_id: string;
+    graph_version: string;
+    /** whatsapp_business_app_onboarding for coexistence with the WhatsApp Business app. */
+    feature_type: string | null;
+}
+
+/** What the Embedded Signup hands back: the FB.login code and the WA_EMBEDDED_SIGNUP session info. */
+export interface MetaEmbeddedSignupResult {
+    code: string;
+    waba_id?: string | undefined;
+    phone_number_id?: string | undefined;
+    business_id?: string | undefined;
+    event?: string | undefined;
 }
 
 export interface WhatsAppQrPairingStatus extends WhatsAppQrPairing {

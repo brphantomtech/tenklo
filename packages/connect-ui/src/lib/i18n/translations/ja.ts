@@ -49,6 +49,18 @@ const ja: Translation = {
         resourceCapped: '許可されている接続数の上限に達しました。管理者にお問い合わせください。',
         invalidPreconfigured: '管理者が事前設定したフィールドが無効です。サポートまでお問い合わせください。'
     },
+    metaSignup: {
+        title: 'WhatsApp Business の番号を接続',
+        step1: 'ビジネスを管理している Facebook アカウントでログインします。',
+        step2: 'ビジネス、WhatsApp Business アカウント、電話番号を選択または作成します。',
+        step3: 'Meta から届くコードで番号を確認し、確定します。',
+        button: 'Facebook で続行',
+        connecting: '番号を接続しています...',
+        loading: 'Meta の登録を読み込んでいます...',
+        cancelled: '登録が完了前に閉じられました。もう一度お試しください。',
+        failed: '番号を接続できませんでした。もう一度お試しください。',
+        notConfigured: 'この連携は WhatsApp 登録用にまだ設定されていません。サポートにお問い合わせください。'
+    },
     whatsapp: {
         title: 'WhatsAppでQRコードをスキャン',
         step1: 'スマートフォンでWhatsAppを開きます。',

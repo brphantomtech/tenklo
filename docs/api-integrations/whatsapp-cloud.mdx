@@ -1,0 +1,130 @@
+---
+title: 'WhatsApp (Cloud API)'
+sidebarTitle: 'WhatsApp (Cloud API)'
+description: "Connect a WhatsApp Business number through Meta's Embedded Signup, then send session and template messages and receive messages, statuses and costs"
+---
+
+The `whatsapp-cloud` integration connects a WhatsApp Business number to the official WhatsApp Cloud API, with Tenklo acting as a Meta Tech Provider. Your users connect their number through Meta's Embedded Signup in the Connect UI. You then send messages with the same `/channels` API as a [WhatsApp (QR code)](/api-integrations/whatsapp-web) number, and receive the same webhooks.
+
+Use [WhatsApp Business](/api-integrations/whatsapp-business) instead to call the Graph API yourself through the proxy with a token you already have.
+
+## How it works
+
+1. Your user opens the Connect UI and picks the integration.
+2. The Connect UI opens Meta's Embedded Signup. In Meta's popup, your user logs in to Facebook, picks or creates their business, their WhatsApp Business Account (WABA) and their number, and verifies the number.
+3. Tenklo exchanges the code for a business token. It subscribes your Meta app to the WABA's webhooks, pointed at the integration's webhook URL, and registers the number for the Cloud API.
+4. The connection is created. Its `connection_config` holds `waba_id`, `phone_number_id`, `display_phone_number`, `verified_name`, `coexistence` and `session_id`, and a `channel.status` `CONNECTED` webhook is sent.
+
+With coexistence enabled, a business keeps using the WhatsApp Business app on the same number. The number is not registered again, and Tenklo asks Meta for the app's contacts and message history. Those arrive as `contacts.synced` and `history.synced` webhooks. Messages the business sends from the app arrive as `message.received` with `fromMe: true`.
+
+## Setup
+
+<Steps>
+    <Step id="meta-app" title="Create the Meta app">
+    Create a **Business** app in [Meta for Developers](https://developers.facebook.com/apps). Add the **WhatsApp** and **Facebook Login for Business** products. Then create a Facebook Login for Business configuration with the **WhatsApp Embedded Signup** login variation and note its ID.
+    </Step>
+    <Step id="create-integration" title="Create the integration">
+    In Tenklo, go to _Integrations_ -> _Configure New Integration_ -> _WhatsApp (Cloud API)_. Enter the app ID and app secret, the Embedded Signup configuration ID and a webhook verify token of your choice. Turn on coexistence if you need it.
+    </Step>
+    <Step id="webhook" title="Set the webhook">
+    In the Meta app, under _WhatsApp_ -> _Configuration_, set the callback URL shown on the integration page, `https://<TENKLO-API>/meta/webhook/<ENVIRONMENT-UUID>/<INTEGRATION-ID>`, with the same verify token. Subscribe to `messages`, `message_template_status_update`, `template_category_update`, `message_template_quality_update`, `phone_number_quality_update` and `account_update`. For coexistence, also subscribe to `smb_message_echoes`, `history` and `smb_app_state_sync`.
+    </Step>
+    <Step id="domains" title="Allow the Connect UI domain">
+    Add the Connect UI's domain to the Facebook Login for Business _Allowed domains_ and _Valid OAuth redirect URIs_. Embedded Signup only hands the WABA and number to an allowed domain.
+    </Step>
+</Steps>
+
+## API
+
+The endpoints of [WhatsApp (QR code)](/api-integrations/whatsapp-web#api) work the same way, under `/channels`: `POST /channels/messages`, `POST /channels/media`, `GET /channels/media` and `GET /channels/status`. `POST /channels/groups/sync` answers `400 unsupported_by_channel`.
+
+What differs:
+
+- `to.externalId` is the recipient's phone number with its country code. A JID is accepted, and only its digits are used. Groups are not supported.
+- A message is sent to Meta right away. The reply carries Meta's id, `providerMessageId`. If Meta refuses the message, the reply carries `status: "FAILED"`, `errorCode` and `errorMessage`, and a `message.status` `FAILED` webhook is sent.
+- `replyTo` (a `providerMessageId`) quotes a message.
+- Outside the 24-hour customer service window, only templates are delivered. Meta refuses other messages with `CHANNEL_SEND_RESTRICTED` (Meta code 131047).
+
+### Send a template
+
+```json
+{
+    "to": { "kind": "contact", "externalId": "5511999990000" },
+    "content": {
+        "kind": "template",
+        "template": {
+            "name": "order_confirmation",
+            "language": "pt_BR",
+            "headerMedia": { "kind": "document", "objectKey": "tenants/.../media/.../...", "mimeType": "application/pdf", "fileName": "pedido.pdf" },
+            "bodyParameters": ["Maria", "#123"],
+            "buttonParameters": [{ "index": 0, "subType": "url", "value": "abc123" }]
+        }
+    }
+}
+```
+
+`headerText`, `headerMedia`, `bodyParameters` and `buttonParameters` cover common templates. For anything else, pass the Graph API [`components`](https://developers.facebook.com/docs/whatsapp/cloud-api/guides/send-message-templates) array as is.
+
+### Templates
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /channels/templates?status=&name=` | The templates of the WABA, with their `status` (`APPROVED`, `PENDING`, `REJECTED`, `PAUSED`, ...), `category`, `components`, `rejectedReason` and `qualityScore`. |
+| `POST /channels/templates` | Creates a template: `{ name, language, category, components, allowCategoryChange? }`. Meta reviews it right away. The outcome arrives as a `template.status` webhook. |
+| `DELETE /channels/templates?name=&id=` | Deletes a template: every language of it, or only the one with `id`. |
+
+### Window and costs
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /channels/window?external_id=` | `{ open, lastInboundAt, expiresAt }`: whether the contact's 24-hour window is open. |
+| `GET /channels/costs?start=&end=` | What Meta billed the WABA between two dates, at most 90 days apart, from its pricing analytics. The reply is `{ currency, total, lines }`, with one line per day, country, category and pricing type. |
+
+## Webhooks
+
+The webhooks of [WhatsApp (QR code)](/api-integrations/whatsapp-web#webhooks) arrive with the same envelope and `channelType: "WHATSAPP_OFC"`. They also carry:
+
+- `message.received`: `windowExpiresAt`, the end of the contact's window. Buttons and lists carry `interactive` (`{ type, id, title }`), locations carry `location`, and ads carry `referral`.
+- `message.status`: `cost` on the status that carries Meta's pricing:
+
+```json
+{
+    "messageId": "0d7a6c1e-5b8f-4a2d-9c3e-1f2a3b4c5d6e",
+    "status": "SENT",
+    "providerMessageId": "wamid.HBgM...",
+    "recipientExternalId": "5511999990000",
+    "cost": {
+        "billable": true,
+        "pricingModel": "PMP",
+        "category": "marketing",
+        "pricingType": "regular",
+        "market": "BR",
+        "currency": "USD",
+        "amount": 0.0625,
+        "conversationId": null
+    }
+}
+```
+
+`amount` is Meta's rate for the category in the recipient's market, from the rate card set in `META_WHATSAPP_RATE_CARD`, with no markup. It is `0` for a free message and `null` when the card has no rate. `GET /channels/costs` returns what Meta actually billed.
+
+| `payload.type` | When |
+| --- | --- |
+| `template.status` | A template is approved, rejected, paused, disabled, ... (`templateId`, `name`, `language`, `status`, `reason`). |
+| `template.category` | Meta changed a template's category. |
+| `template.quality` | A template's quality score changed. |
+| `channel.quality` | The number's quality rating or messaging limit changed. |
+| `channel.status` | `BANNED` when Meta disables the WABA. `DISCONNECTED` (`LOGGED_OUT`) when the business removes the app. `CONNECTED` with `sendRestriction` when Meta restricts the account. |
+| `contacts.synced`, `history.synced` | Coexistence: the WhatsApp Business app's contacts and history. |
+
+A `BANNED` or `LOGGED_OUT` status flags the connection with an error and sends an `auth` webhook. Reconnect the number through a [reconnect session](/guides/auth/auth-guide#build-reauthorization).
+
+## Self-hosting
+
+| Variable | Description |
+| --- | --- |
+| `META_GRAPH_API_VERSION` | Graph API version, `v24.0` by default. |
+| `META_WHATSAPP_RATE_CARD` | Meta's rates, to record each message's cost: `{"currency":"USD","markets":{"BR":{"marketing":0.0625,"utility":0.0068,"authentication":0.0068}},"default":{...}}`. Copy them from [Meta's pricing](https://developers.facebook.com/docs/whatsapp/pricing). |
+| `NANGO_SERVER_URL` | Must be `https` for Tenklo to subscribe each WABA to the integration's webhook URL. Otherwise the app's default callback is used. |
+
+Files sent and received go through the [WhatsApp gateway](/api-integrations/whatsapp-web#self-hosting)'s media bucket, so `WHATSAPP_GATEWAY_URL` and `WHATSAPP_GATEWAY_SECRET` must be set to use media.

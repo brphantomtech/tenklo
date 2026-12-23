@@ -53,7 +53,7 @@ const statusPayload = z.object({
     account: z.object({ externalId: z.string(), phone: z.string().optional(), name: z.string().optional(), username: z.string().optional() }).optional(),
     sendRestriction: z.object({ active: z.boolean(), until: z.string().optional(), enforcementType: z.string().optional() }).optional()
 });
-type StatusPayload = z.infer<typeof statusPayload>;
+export type StatusPayload = z.infer<typeof statusPayload>;
 
 /**
  * Routes an event of the gateway. A session is either pairing (the Connect UI follows it), behind a connection (its
@@ -142,7 +142,7 @@ async function onPairingEvent(pairing: Pairing, event: GatewayEvent): Promise<vo
 }
 
 /** Flags the connection while its number is logged out or banned. */
-async function onConnectionStatus(target: WhatsAppConnection, payload: StatusPayload): Promise<void> {
+export async function onConnectionStatus(target: WhatsAppConnection, payload: StatusPayload): Promise<void> {
     const { account, environment, connection, config, provider } = target;
 
     if (payload.status === 'CONNECTED') {
@@ -165,7 +165,15 @@ async function onConnectionStatus(target: WhatsAppConnection, payload: StatusPay
             connection: { id: connection.id, name: connection.connection_id }
         }
     );
-    void logCtx.error('The WhatsApp number disconnected: it has to scan a new QR code', { sessionId: target.sessionId, reason });
+    // A Meta channel reconnects through the Connect UI (Embedded Signup or Facebook Login), a gateway one with a new QR code.
+    const viaMeta = target.meta !== undefined;
+    void logCtx.error(
+        viaMeta ? 'The Meta account disconnected: it has to be connected again' : 'The WhatsApp number disconnected: it has to scan a new QR code',
+        {
+            sessionId: target.sessionId,
+            reason
+        }
+    );
     await logCtx.failed();
 
     await connectionRefreshFailed({
@@ -176,15 +184,17 @@ async function onConnectionStatus(target: WhatsAppConnection, payload: StatusPay
         config,
         logCtx,
         authError: {
-            type: `whatsapp_${reason.toLowerCase()}`,
-            description: 'The WhatsApp session ended: reconnect the number by scanning a new QR code'
+            type: `${viaMeta ? 'meta' : 'whatsapp'}_${reason.toLowerCase()}`,
+            description: viaMeta
+                ? 'Meta disconnected the account: connect it again through the Connect UI'
+                : 'The WhatsApp session ended: reconnect the number by scanning a new QR code'
         },
         action: 'connection_test'
     });
 }
 
 /** Sends a contract event to the connection's webhooks, as a forwarded webhook whose payload is the event itself. */
-async function forwardToWebhooks(target: WhatsAppConnection, event: GatewayEvent): Promise<void> {
+export async function forwardToWebhooks(target: WhatsAppConnection, event: GatewayEvent): Promise<void> {
     const { account, environment, connection, config } = target;
 
     const webhookSettings = await externalWebhookService.get(environment.id);

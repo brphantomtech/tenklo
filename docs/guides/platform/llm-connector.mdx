@@ -1,0 +1,66 @@
+---
+title: 'LLM connector'
+sidebarTitle: 'LLM connector'
+description: 'Call a language model through an LLM connection, in one request shape whatever the provider'
+---
+
+The LLM connector sends one completion request to a model through a connection of an LLM integration. Your app speaks a single shape; Tenklo translates it to the provider's API, calls it through the [proxy](/guides/platform/proxy-requests) with the connection's API key, and returns the answer and the token usage in the same shape.
+
+Supported providers: `anthropic` (Messages API) and `openai` (Chat Completions). Swapping providers means pointing at another connection; the request does not change.
+
+## Set up
+
+1. Create an integration for the provider (`anthropic` or `openai`).
+2. Create a connection with the provider's API key. For `anthropic`, set the API version (`2023-06-01`) in the connection config.
+3. Call `POST /llm/messages` with the connection's `Connection-Id` and the integration's `Provider-Config-Key`. The environment secret key needs the `environment:proxy` scope.
+
+## Request
+
+```bash
+curl -X POST https://api.tenklo.dev/llm/messages \
+  -H "Authorization: Bearer <SECRET_KEY>" \
+  -H "Provider-Config-Key: anthropic" \
+  -H "Connection-Id: <CONNECTION_ID>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-haiku-5-5",
+    "system": "You answer customers of a bakery. Be brief.",
+    "messages": [{ "role": "user", "content": "Do you deliver on Sundays?" }],
+    "maxTokens": 300,
+    "temperature": 0.2
+  }'
+```
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `model` | Yes | The provider's model id. |
+| `system` | No | System prompt. |
+| `messages` | Yes | 1 to 500 turns, `role` is `user` or `assistant`. |
+| `maxTokens` | No | Default 1024. |
+| `temperature` | No | 0 to 2. |
+
+## Response
+
+```json
+{
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "text": "Yes, from 8am to noon.",
+  "stopReason": "end",
+  "usage": { "inputTokens": 41, "outputTokens": 9 }
+}
+```
+
+`stopReason` is `end`, `max_tokens` or `other`.
+
+## Errors
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `invalid_headers` / `invalid_body` | The request does not match the shape above. |
+| 400 | `unsupported_provider` | The integration is not an LLM provider. |
+| 404 | `unknown_connection` | No such integration in the environment. |
+| 4xx/5xx | `llm_upstream_error` | The provider refused the call (rate limit, unknown model, overload...). Its status is kept and its body is in `payload`. |
+| 502 | `llm_unavailable` | The provider answer could not be read. |
+
+Connection errors (missing connection, failed credential refresh) use the same codes as the proxy.

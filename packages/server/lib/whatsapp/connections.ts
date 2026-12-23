@@ -4,8 +4,10 @@ import { accountService, configService, connectionService, getProvider } from '@
 import { Err, Ok, zodErrorToHTTP } from '@nangohq/utils';
 
 import { connectionIdSchema, providerConfigKeySchema } from '../helpers/validation.js';
+import { META_CHANNEL_OF_PROVIDER } from '../meta/channels.js';
 import { GATEWAY_OF_PROVIDER, gatewayConfig } from './gateway.js';
 
+import type { MetaChannelKind } from '../meta/channels.js';
 import type { GatewayKind } from './gateway.js';
 import type { Config } from '@nangohq/shared';
 import type { DBConnectionDecrypted, DBEnvironment, DBTeam, Provider } from '@nangohq/types';
@@ -19,15 +21,17 @@ export interface WhatsAppConnection {
     config: Config;
     provider: Provider;
     sessionId: string;
-    /** The gateway that holds its session. */
+    /** The gateway that holds its session; for a Meta channel, the one whose media bucket it uses. */
     gateway: GatewayKind;
+    /** Set on the Meta channels (whatsapp-cloud, instagram-direct): the server talks to Meta itself, without a gateway. */
+    meta?: MetaChannelKind | undefined;
 }
 
 /** An HTTP error the public API answers with. */
 export class WhatsAppApiError extends Error {
     constructor(
         readonly status: number,
-        readonly code: 'invalid_headers' | 'unknown_connection' | 'invalid_connection' | 'whatsapp_gateway_unavailable',
+        readonly code: 'invalid_headers' | 'unknown_connection' | 'invalid_connection' | 'whatsapp_gateway_unavailable' | 'unsupported_by_channel',
         message?: string,
         readonly errors?: ReturnType<typeof zodErrorToHTTP>
     ) {
@@ -65,10 +69,24 @@ export async function resolveConnectionFromHeaders({
 
     const provider = getProvider(config.provider);
     const sessionId: unknown = found.response.connection_config['session_id'];
+
+    const meta = META_CHANNEL_OF_PROVIDER[config.provider];
+    if (meta) {
+        if (!provider || typeof sessionId !== 'string') {
+            return Err(new WhatsAppApiError(400, 'invalid_connection', 'The connection has not finished its onboarding with Meta: connect it again'));
+        }
+        // Media go through the WhatsApp gateway's bucket; the rest needs no gateway.
+        return Ok({ account, environment, connection: found.response, config, provider, sessionId, gateway: 'whatsapp', meta });
+    }
+
     const gateway = GATEWAY_OF_PROVIDER[config.provider];
     if (!gateway || !provider || typeof sessionId !== 'string') {
         return Err(
-            new WhatsAppApiError(400, 'invalid_connection', `The connection is not a messaging channel (${Object.keys(GATEWAY_OF_PROVIDER).join(', ')})`)
+            new WhatsAppApiError(
+                400,
+                'invalid_connection',
+                `The connection is not a messaging channel (${[...Object.keys(GATEWAY_OF_PROVIDER), ...Object.keys(META_CHANNEL_OF_PROVIDER)].join(', ')})`
+            )
         );
     }
     if (!gatewayConfig(gateway)) {
