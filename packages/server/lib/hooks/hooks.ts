@@ -20,6 +20,8 @@ import { Err, isHosted, Ok, report } from '@nangohq/utils';
 import { sendAuth as sendAuthWebhook } from '@nangohq/webhooks';
 
 import { envs } from '../env.js';
+import { META_CHANNEL_OF_PROVIDER } from '../meta/channels.js';
+import { onMetaConnectionCreated } from '../meta/onboarding.js';
 import { slackService } from '../services/slack.js';
 import { connectTelegramChannel } from '../telegram/channel.js';
 import { getOrchestrator } from '../utils/utils.js';
@@ -115,6 +117,14 @@ export const connectionCreated = async (
         const started = await connectTelegramChannel({ connection, environment });
         if (started.isErr()) {
             report(new Error('telegram_channel_connect_failed', { cause: started.error }), { id: connection.id });
+        }
+    }
+
+    // A Meta channel (whatsapp-cloud, instagram-direct): onboarded (Instagram) and announced CONNECTED before the customer hears of it.
+    if (META_CHANNEL_OF_PROVIDER[providerConfig.provider]) {
+        const onboarded = await onMetaConnectionCreated({ account, environment, config: providerConfig as Config, connection });
+        if (onboarded.isErr()) {
+            report(new Error('meta_channel_onboarding_failed', { cause: onboarded.error }), { id: connection.id });
         }
     }
 

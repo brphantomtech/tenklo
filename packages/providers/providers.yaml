@@ -13194,6 +13194,33 @@ instagram:
     docs: https://docs.tenklo.dev/api-integrations/instagram
     setup_guide_url: https://docs.tenklo.dev/api-integrations/instagram/how-to-register-your-own-instagram-api-oauth-app
 
+instagram-direct:
+    display_name: Instagram Direct (messaging channel)
+    categories:
+        - communication
+        - social
+    auth_mode: OAUTH2
+    authorization_url: https://www.facebook.com/v24.0/dialog/oauth
+    token_url: https://graph.facebook.com/v24.0/oauth/access_token
+    scope_separator: ','
+    default_scopes:
+        - instagram_basic
+        - instagram_manage_messages
+        - pages_show_list
+        - pages_manage_metadata
+        - business_management
+    disable_pkce: true
+    proxy:
+        base_url: https://graph.facebook.com
+    docs: https://docs.tenklo.dev/api-integrations/instagram-direct
+    integration_config:
+        webhookVerifyToken:
+            type: string
+            title: Webhook verify token
+            description: A secret of your choice, entered with the callback URL in the Meta app's Instagram webhooks.
+            secret: true
+            order: 1
+
 icypeas:
     display_name: Icypeas
     categories:
@@ -29128,6 +29155,57 @@ whatsapp-business:
             title: API Key
             description: The access token to your whatsapp account
             pattern: '^[a-zA-Z0-9]+$'
+
+whatsapp-cloud:
+    display_name: WhatsApp (Cloud API)
+    categories:
+        - communication
+        - marketing
+    auth_mode: OAUTH2
+    # The Connect UI runs Meta's Embedded Signup (JS SDK) instead of this redirect; the redirect stays as a fallback.
+    authorization_url: https://www.facebook.com/v24.0/dialog/oauth
+    token_url: https://graph.facebook.com/v24.0/oauth/access_token
+    authorization_params:
+        config_id: ${connectionConfig.configId}
+        override_default_response_type: 'true'
+    disable_pkce: true
+    proxy:
+        base_url: https://graph.facebook.com
+    docs: https://docs.tenklo.dev/api-integrations/whatsapp-cloud
+    connection_config:
+        configId:
+            type: string
+            title: Embedded Signup configuration ID
+            description: Set from the integration.
+            automated: true
+        phone_number_id:
+            type: string
+            title: Phone number ID
+            description: The number to connect, when the WhatsApp Business Account has several. Found by the signup otherwise.
+            automated: true
+            optional: true
+    integration_config:
+        configId:
+            type: string
+            title: Embedded Signup configuration ID
+            description: The ID of the Facebook Login for Business configuration with the WhatsApp Embedded Signup login variation.
+            example: '1234567890123456'
+            pattern: ^\d+$
+            order: 1
+        webhookVerifyToken:
+            type: string
+            title: Webhook verify token
+            description: A secret of your choice. Meta sends it when it checks the callback URL, and Tenklo subscribes each WhatsApp Business Account with it.
+            secret: true
+            order: 2
+        featureType:
+            type: string
+            title: Coexistence with the WhatsApp Business app
+            description: Let businesses keep using the WhatsApp Business app on the number they connect.
+            enum:
+                - whatsapp_business_app_onboarding
+            optional: true
+            order: 3
 
 whatsapp-web:
     display_name: WhatsApp (QR code)

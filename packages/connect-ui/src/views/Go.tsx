@@ -12,6 +12,7 @@ import { ConnectionRail } from '@/components/ConnectionRail';
 import { CustomInput, StandaloneInput } from '@/components/CustomInput';
 import { CustomSelect } from '@/components/CustomSelect';
 import { HeaderButtons } from '@/components/HeaderButtons';
+import { MetaEmbeddedSignup } from '@/components/MetaEmbeddedSignup';
 import { Button } from '@/components/ui/button';
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { WhatsAppQr } from '@/components/WhatsAppQr';
@@ -598,6 +599,32 @@ export const Go: React.FC = () => {
                 <main className="flex flex-1 flex-col justify-center gap-5 py-3">
                     {hero({ title: t('go.linkAccount', { provider: displayName }), state: 'idle' })}
                     <WhatsAppQr
+                        isPreview={isPreview}
+                        nango={nango}
+                        providerConfigKey={integration.unique_key}
+                        onError={(type, message) => {
+                            setConnectionFailed(true);
+                            setError(message);
+                            triggerError(type, message);
+                        }}
+                        onSuccess={(res) => {
+                            setResult(res);
+                            triggerConnection(res);
+                        }}
+                    />
+                </main>
+            </div>
+        );
+    }
+
+    // WhatsApp Cloud API: Meta's Embedded Signup (its JS SDK popup) instead of the OAuth redirect.
+    if (integration.provider === 'whatsapp-cloud') {
+        return (
+            <div className="flex flex-1 flex-col">
+                <HeaderButtons backLink={!isSingleIntegration ? '/integrations' : undefined} isAuthLink={isAuthLink} step={step} />
+                <main className="flex flex-1 flex-col justify-center gap-5 py-3">
+                    {hero({ title: t('go.linkAccount', { provider: displayName }), state: 'idle' })}
+                    <MetaEmbeddedSignup
                         isPreview={isPreview}
                         nango={nango}
                         providerConfigKey={integration.unique_key}

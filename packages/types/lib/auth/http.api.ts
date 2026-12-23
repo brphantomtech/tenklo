@@ -39,7 +39,7 @@ export interface WebSocketConnectionResponseSuccess {
     private_key?: string | undefined;
 }
 
-type AuthErrors =
+export type AuthErrors =
     | ApiError<'invalid_body'>
     | ApiError<'invalid_query_params'>
     | ApiError<'unknown_provider_config'>

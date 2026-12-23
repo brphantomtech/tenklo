@@ -2,7 +2,7 @@
 
 > Compact provider slug catalog for agents. Use the slug to reconstruct provider-specific docs URLs only when needed.
 
-Provider count: 1074
+Provider count: 1076
 
 URL patterns:
 - Main provider page: https://docs.tenklo.dev/integrations/all/{slug}.md or https://docs.tenklo.dev/api-integrations/{slug}.md
@@ -476,6 +476,7 @@ URL patterns:
 | `ingenious-build-pat` | INGENIOUS.BUILD (Personal Access Token) | API_KEY | [docs](https://docs.tenklo.dev/api-integrations/ingenious-build-pat.md) | [connect](https://docs.tenklo.dev/api-integrations/ingenious-build-pat/connect.md) |  | erp, accounting |
 | `insightly` | Insightly | BASIC | [docs](https://docs.tenklo.dev/integrations/all/insightly.md) |  |  | crm |
 | `instagram` | Instagram | OAUTH2 | [docs](https://docs.tenklo.dev/api-integrations/instagram.md) |  | [setup](https://docs.tenklo.dev/api-integrations/instagram/how-to-register-your-own-instagram-api-oauth-app.md) | marketing, social |
+| `instagram-direct` | Instagram Direct (messaging channel) | OAUTH2 | [docs](https://docs.tenklo.dev/api-integrations/instagram-direct.md) |  |  | communication, social |
 | `instantly` | Instantly | API_KEY | [docs](https://docs.tenklo.dev/integrations/all/instantly.md) | [connect](https://docs.tenklo.dev/integrations/all/instantly/connect.md) |  | marketing, communication |
 | `inteliquent` | Inteliquent | BASIC | [docs](https://docs.tenklo.dev/api-integrations/inteliquent.md) | [connect](https://docs.tenklo.dev/api-integrations/inteliquent/connect.md) |  | communication |
 | `intercom` | Intercom | OAUTH2 | [docs](https://docs.tenklo.dev/api-integrations/intercom.md) | [connect](https://docs.tenklo.dev/api-integrations/intercom/connect.md) | [setup](https://docs.tenklo.dev/api-integrations/intercom/how-to-register-your-own-intercom-api-oauth-app.md) | marketing, popular, support, surveys, ticketing |
@@ -1027,6 +1028,7 @@ URL patterns:
 | `weflow` | Weflow | API_KEY | [docs](https://docs.tenklo.dev/api-integrations/weflow.md) | [connect](https://docs.tenklo.dev/api-integrations/weflow/connect.md) |  | communication, crm, video |
 | `wejam` | WeJam AI | API_KEY | [docs](https://docs.tenklo.dev/api-integrations/wejam.md) | [connect](https://docs.tenklo.dev/api-integrations/wejam/connect.md) |  | productivity |
 | `whatsapp-business` | WhatsApp Business | API_KEY | [docs](https://docs.tenklo.dev/api-integrations/whatsapp-business.md) |  | [setup](https://docs.tenklo.dev/api-integrations/whatsapp-business/how-to-register-your-own-whatsapp-business-api-oauth-app.md) | communication, marketing |
+| `whatsapp-cloud` | WhatsApp (Cloud API) | OAUTH2 | [docs](https://docs.tenklo.dev/api-integrations/whatsapp-cloud.md) |  |  | communication, marketing |
 | `whatsapp-web` | WhatsApp (QR code) | WHATSAPP_QR | [docs](https://docs.tenklo.dev/api-integrations/whatsapp-web.md) |  |  | communication |
 | `whoop` | Whoop | OAUTH2 | [docs](https://docs.tenklo.dev/integrations/all/whoop.md) |  |  | sports |
 | `wildix-pbx` | Wildix PBX | OAUTH2 | [docs](https://docs.tenklo.dev/integrations/all/wildix-pbx.md) |  |  | communication |
