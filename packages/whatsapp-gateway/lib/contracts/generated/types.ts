@@ -4,12 +4,20 @@
  * Qualquer comando do core para um worker.
  */
 export type Command = MessageSendCommand | ChannelConnectCommand | ChannelDisconnectCommand | GroupsSyncCommand;
-export type MessageContent = TextContent | MediaContent;
+export type MessageContent = TextContent | MediaContent | PollContent;
 /**
  * Qualquer evento de um worker para o core.
  */
-export type Event = ChannelQrEvent | ChannelStatusEvent | MessageStatusEvent | MessageReceivedEvent | GroupsSyncedEvent | CommandFailedEvent;
-export type ChannelType = 'WHATSAPP_LIB' | 'WHATSAPP_OFC' | 'TELEGRAM' | 'INSTAGRAM';
+export type Event =
+    | ChannelQrEvent
+    | ChannelStatusEvent
+    | MessageStatusEvent
+    | MessageReceivedEvent
+    | PollVoteEvent
+    | GroupsSyncedEvent
+    | CommandFailedEvent
+    | VisitorUpdatedEvent;
+export type ChannelType = 'WHATSAPP_LIB' | 'WHATSAPP_OFC' | 'TELEGRAM' | 'INSTAGRAM' | 'WEBCHAT';
 export type ChannelStatus = 'CONNECTING' | 'QR_PENDING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED' | 'BANNED';
 export type ChannelStatusReason =
     | 'REQUESTED'
@@ -31,6 +39,7 @@ export type ErrorCode =
     | 'NOT_ON_WHATSAPP'
     | 'INVALID_RECIPIENT'
     | 'GROUP_SEND_FORBIDDEN'
+    | 'RECIPIENT_BLOCKED'
     | 'MEDIA_NOT_FOUND'
     | 'MEDIA_TOO_LARGE'
     | 'UNSUPPORTED_CONTENT'
@@ -65,7 +74,7 @@ export interface MessageSendCommand {
     createdAt: string;
 }
 /**
- * Destino da mensagem. Em contato, externalId aceita o JID ou só os dígitos do telefone com DDI (o worker resolve o JID real). Em grupo, é o JID do grupo (@g.us).
+ * Destino da mensagem. WhatsApp: em contato, o JID ou só os dígitos do telefone com DDI (o worker resolve o JID real); em grupo, o JID do grupo (@g.us). Telegram: id do chat (o do usuário, ou o do grupo ou canal, negativo).
  */
 export interface Recipient {
     kind: 'contact' | 'group';
@@ -90,7 +99,45 @@ export interface MediaRef {
     sizeBytes?: number;
 }
 /**
- * Abre a sessão do canal. Sem sessão salva, o worker publica channel.qr até o pareamento. Fila: queue_<canal>.control.
+ * Enquete nativa do WhatsApp. Só WHATSAPP_LIB; os outros canais recusam com UNSUPPORTED_CONTENT. Os votos voltam no evento poll.vote, cifrados com messageSecret: quem guarda o segredo e abre os votos é o core, para que a enquete enviada por um produtor (Tenklo ou worker próprio) possa ter os votos recebidos pelo outro.
+ */
+export interface PollContent {
+    kind: 'poll';
+    poll: {
+        /**
+         * A pergunta.
+         */
+        name: string;
+        /**
+         * As opções, na ordem de exibição. O voto identifica cada opção pelo SHA-256 do texto (UTF-8), então não podem se repetir.
+         *
+         * @minItems 2
+         * @maxItems 12
+         */
+        options:
+            | [string, string]
+            | [string, string, string]
+            | [string, string, string, string]
+            | [string, string, string, string, string]
+            | [string, string, string, string, string, string]
+            | [string, string, string, string, string, string, string]
+            | [string, string, string, string, string, string, string, string]
+            | [string, string, string, string, string, string, string, string, string]
+            | [string, string, string, string, string, string, string, string, string, string]
+            | [string, string, string, string, string, string, string, string, string, string, string]
+            | [string, string, string, string, string, string, string, string, string, string, string, string];
+        /**
+         * Quantas opções cada pessoa pode marcar: 1 = escolha única; 0 = quantas quiser. Não pode passar do número de opções.
+         */
+        selectableCount: number;
+        /**
+         * 32 bytes aleatórios em base64, gerados pelo core para esta mensagem. É a chave dos votos (ver poll.vote).
+         */
+        messageSecret: string;
+    };
+}
+/**
+ * Abre a sessão do canal. WhatsApp por QR Code: sem sessão salva, o worker publica channel.qr até o pareamento. Telegram: o worker valida o token do bot e passa a receber as mensagens. Fila: queue_<canal>.control.
  */
 export interface ChannelConnectCommand {
     version: 1;
@@ -105,7 +152,12 @@ export interface ChannelConnectCommand {
     tenantId: string;
     channelId: string;
     type: 'channel.connect';
-    payload: {};
+    payload: {
+        /**
+         * Só Telegram: token do bot (BotFather) cifrado com a chave compartilhada CHANNEL_CREDENTIALS_KEY (README, seção Telegram). O core manda em todo pedido de conexão; o worker guarda para retomar a sessão sozinho. Nem cifrado vai para log.
+         */
+        sealedBotToken?: string;
+    };
     createdAt: string;
 }
 /**
@@ -202,11 +254,15 @@ export interface ChannelStatusEvent {
         reason?: ChannelStatusReason;
         account?: {
             /**
-             * JID do número conectado.
+             * WhatsApp: JID do número conectado. Telegram: id do bot.
              */
             externalId: string;
             phone?: string;
             name?: string;
+            /**
+             * Telegram: @username do bot, sem o @ (link t.me/<username>).
+             */
+            username?: string;
         };
         sendRestriction?: {
             /**
@@ -273,7 +329,7 @@ export interface MessageReceivedEvent {
     providerEventId: string;
     payload: {
         /**
-         * Id da mensagem no WhatsApp.
+         * Id da mensagem no provedor. Telegram: <chatId>:<messageId>, porque o id da mensagem só é único dentro da conversa.
          */
         providerMessageId: string;
         /**
@@ -282,7 +338,7 @@ export interface MessageReceivedEvent {
         chat: {
             type: 'contact' | 'group';
             /**
-             * JID da conversa: o do contato (@s.whatsapp.net ou @lid) ou o do grupo (@g.us).
+             * Id da conversa. WhatsApp: JID do contato (@s.whatsapp.net ou @lid) ou do grupo (@g.us). Telegram: id do chat (o do usuário na conversa individual; negativo em grupo).
              */
             externalId: string;
         };
@@ -291,7 +347,7 @@ export interface MessageReceivedEvent {
          */
         from: {
             /**
-             * JID do remetente (@s.whatsapp.net ou @lid).
+             * Id do remetente. WhatsApp: JID (@s.whatsapp.net ou @lid). Telegram: id do usuário.
              */
             externalId: string;
             /**
@@ -299,12 +355,16 @@ export interface MessageReceivedEvent {
              */
             phone: string | null;
             /**
-             * Nome de exibição do remetente no WhatsApp (pushName), quando disponível.
+             * Nome de exibição do remetente (WhatsApp: pushName; Telegram: nome e sobrenome), quando disponível.
              */
             name: string | null;
+            /**
+             * Só Telegram: @username do remetente, sem o @, quando ele tem um. Opcional.
+             */
+            username?: string | null;
         };
         /**
-         * Horário da mensagem segundo o WhatsApp.
+         * Horário da mensagem segundo o provedor.
          */
         sentAt: string;
         content: {
@@ -341,6 +401,94 @@ export interface MessageReceivedEvent {
     occurredAt: string;
 }
 /**
+ * Voto numa enquete enviada pelo core (PollContent). Cada voto traz a seleção completa da pessoa naquele momento: um voto novo da mesma pessoa na mesma enquete substitui o anterior, e a seleção vazia é a retirada do voto. O produtor não abre o voto: repassa a parte cifrada e os endereços com que ele pode ter sido cifrado, e o core decifra com o messageSecret da enquete. Votos do próprio número não são publicados. providerEventId = vote:<providerMessageId>.
+ */
+export interface PollVoteEvent {
+    version: 1;
+    eventId: string;
+    /**
+     * Sempre um novo: o voto é espontâneo.
+     */
+    correlationId: string;
+    tenantId: string;
+    channelId: string;
+    channelType: ChannelType;
+    type: 'poll.vote';
+    /**
+     * Chave de deduplicação no core. Sempre vote:<providerMessageId>.
+     */
+    providerEventId: string;
+    payload: {
+        /**
+         * Id da mensagem do voto no provedor.
+         */
+        providerMessageId: string;
+        /**
+         * Id da enquete votada: o providerMessageId que voltou no message.status SENT dela.
+         */
+        pollProviderMessageId: string;
+        /**
+         * Conversa onde a mensagem chegou: o contato (conversa individual) ou o grupo.
+         */
+        chat: {
+            type: 'contact' | 'group';
+            /**
+             * Id da conversa. WhatsApp: JID do contato (@s.whatsapp.net ou @lid) ou do grupo (@g.us). Telegram: id do chat (o do usuário na conversa individual; negativo em grupo).
+             */
+            externalId: string;
+        };
+        /**
+         * Quem votou. Em conversa individual, o próprio contato; em grupo, o participante. Mesmas regras do from do message.received.
+         */
+        from: {
+            /**
+             * Id do remetente. WhatsApp: JID (@s.whatsapp.net ou @lid). Telegram: id do usuário.
+             */
+            externalId: string;
+            /**
+             * Dígitos do telefone com DDI, quando o worker consegue resolver (inclusive a partir de um @lid); null quando não.
+             */
+            phone: string | null;
+            /**
+             * Nome de exibição do remetente (WhatsApp: pushName; Telegram: nome e sobrenome), quando disponível.
+             */
+            name: string | null;
+        };
+        /**
+         * Horário do voto segundo o provedor (senderTimestampMs, quando vem). Entre dois votos da mesma pessoa, vale o mais recente.
+         */
+        sentAt: string;
+        /**
+         * O voto cifrado, como o WhatsApp entrega. Para abrir: k0 = HMAC-SHA256(chave = 32 bytes zero, messageSecret); k = HMAC-SHA256(chave = k0, pollProviderMessageId | criador | votante | "Poll Vote" | 0x01), textos em UTF-8; texto = AES-256-GCM(k, encIv, AAD = pollProviderMessageId | 0x00 | votante) sobre encPayload, com a tag nos 16 últimos bytes. O texto é o protobuf PollVoteMessage: campo 1 (bytes, repetido) = SHA-256 de cada opção marcada. Criador e votante são JIDs sem aparelho; o produtor manda os candidatos (telefone e @lid) e vale o par cuja tag confere.
+         */
+        vote: {
+            /**
+             * Texto cifrado + tag GCM, em base64.
+             */
+            encPayload: string;
+            /**
+             * IV do GCM (12 bytes), em base64.
+             */
+            encIv: string;
+            /**
+             * Endereços do número conectado (quem criou a enquete), o mais provável primeiro.
+             *
+             * @minItems 1
+             * @maxItems 4
+             */
+            creatorJids: [string] | [string, string] | [string, string, string] | [string, string, string, string];
+            /**
+             * Endereços de quem votou, o mais provável primeiro.
+             *
+             * @minItems 1
+             * @maxItems 4
+             */
+            voterJids: [string] | [string, string] | [string, string, string] | [string, string, string, string];
+        };
+    };
+    occurredAt: string;
+}
+/**
  * Foto completa dos grupos de que o número participa. Substitui a lista anterior do canal.
  */
 export interface GroupsSyncedEvent {
@@ -360,6 +508,9 @@ export interface GroupsSyncedEvent {
     providerEventId: string;
     payload: {
         groups: {
+            /**
+             * WhatsApp: JID do grupo (@g.us). Telegram: id do grupo ou canal (número negativo).
+             */
             externalId: string;
             name: string;
             participantsCount: number;
@@ -399,6 +550,48 @@ export interface CommandFailedEvent {
         commandType: string;
         errorCode: ErrorCode;
         errorMessage?: string;
+    };
+    occurredAt: string;
+}
+/**
+ * Dados do visitante do chat do site (webchat) mudaram: pré-chat preenchido, nova página ou idioma. Só o canal WEBCHAT publica. providerEventId = visitor:<uuid>.
+ */
+export interface VisitorUpdatedEvent {
+    version: 1;
+    eventId: string;
+    /**
+     * O do comando que causou o evento; um novo quando o evento é espontâneo.
+     */
+    correlationId: string;
+    tenantId: string;
+    channelId: string;
+    channelType: ChannelType;
+    type: 'visitor.updated';
+    /**
+     * Chave de deduplicação no core: (channelId, providerEventId) é único. Sempre visitor:<uuid>.
+     */
+    providerEventId: string;
+    payload: {
+        /**
+         * Id do visitante no canal (v:<visitorId>), o mesmo de chat.externalId e from.externalId no message.received.
+         */
+        externalId: string;
+        /**
+         * Nome informado no pré-chat; null quando não informado.
+         */
+        name: string | null;
+        /**
+         * E-mail informado no pré-chat; null quando não informado.
+         */
+        email: string | null;
+        /**
+         * Página do site onde o visitante está; null quando desconhecida.
+         */
+        pageUrl: string | null;
+        /**
+         * Idioma do navegador (BCP 47, ex.: pt-BR); null quando desconhecido.
+         */
+        locale: string | null;
     };
     occurredAt: string;
 }

@@ -17,6 +17,7 @@ const ACCEPTED: Record<'image' | 'video' | 'audio', RegExp> = {
 /** Converte o conteúdo do contrato no formato da Baileys. A mídia é lida do RustFS em stream, sem bufferizar. */
 export async function buildMessageContent(content: MessageContent, openMedia: OpenMedia, maxBytes: number): Promise<AnyMessageContent> {
     if (content.kind === 'text') return { text: content.text };
+    if (content.kind === 'poll') return buildPoll(content.poll);
 
     const { media, caption } = content;
     const mimetype = media.mimeType.toLowerCase();
@@ -50,4 +51,19 @@ export async function buildMessageContent(content: MessageContent, openMedia: Op
         case 'document':
             return { document: upload, mimetype, fileName: media.fileName ?? 'arquivo', ...(caption ? { caption } : {}) };
     }
+}
+
+type PollInput = Extract<MessageContent, { kind: 'poll' }>['poll'];
+
+/**
+ * Enquete com o segredo gerado pelo core (é ele quem abre os votos, em poll.vote). O schema já limita o tamanho; aqui
+ * fica o que ele não consegue expressar.
+ */
+function buildPoll(poll: PollInput): AnyMessageContent {
+    if (poll.selectableCount > poll.options.length) {
+        throw new CommandError('UNSUPPORTED_CONTENT', false, `selectableCount ${poll.selectableCount} maior que as ${poll.options.length} opções`);
+    }
+    const messageSecret = Buffer.from(poll.messageSecret, 'base64');
+    if (messageSecret.length !== 32) throw new CommandError('UNSUPPORTED_CONTENT', false, 'messageSecret precisa ter 32 bytes');
+    return { poll: { name: poll.name, values: [...poll.options], selectableCount: poll.selectableCount, messageSecret } };
 }

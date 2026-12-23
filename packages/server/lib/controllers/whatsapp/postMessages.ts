@@ -43,11 +43,29 @@ const templateSchema = z.strictObject({
         .optional(),
     components: z.array(z.record(z.string(), z.unknown())).max(20).optional()
 });
+// A WhatsApp poll. The votes arrive encrypted in poll.vote webhooks; messageSecret (32 random bytes, base64) is their key.
+const pollSchema = z
+    .strictObject({
+        name: z.string().min(1).max(255),
+        options: z
+            .array(z.string().min(1).max(100))
+            .min(2)
+            .max(12)
+            .refine((options) => new Set(options).size === options.length, 'options must be unique'),
+        selectableCount: z.number().int().min(0).max(12),
+        messageSecret: z.string().regex(/^[A-Za-z0-9+/]{43}=$/, 'messageSecret must be 32 bytes in base64')
+    })
+    .refine((poll) => poll.selectableCount <= poll.options.length, {
+        message: 'selectableCount cannot exceed the number of options',
+        path: ['selectableCount']
+    });
 const contentSchema = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('text'), text: z.string().min(1).max(65536) }),
     z.strictObject({ kind: z.enum(['image', 'video', 'audio', 'document']), media: mediaSchema, caption: z.string().max(1024).optional() }),
     // whatsapp-cloud only: the one kind allowed outside the 24 h window.
-    z.strictObject({ kind: z.literal('template'), template: templateSchema })
+    z.strictObject({ kind: z.literal('template'), template: templateSchema }),
+    // whatsapp-web only.
+    z.strictObject({ kind: z.literal('poll'), poll: pollSchema })
 ]);
 const bodySchema = z.strictObject({
     messageId: z.uuid().optional(),
@@ -82,13 +100,17 @@ export const postPublicWhatsAppMessage = asyncWrapperWithEnvironment<PostPublicW
     const messageId = val.data.messageId ?? randomUUID();
 
     const target = { tenantId: environment.uuid, sessionId: resolved.value.sessionId };
-    const mediaKey = content.kind === 'text' ? null : content.kind === 'template' ? (content.template.headerMedia?.objectKey ?? null) : content.media.objectKey;
+    const mediaKey = 'media' in content ? content.media.objectKey : content.kind === 'template' ? (content.template.headerMedia?.objectKey ?? null) : null;
     if (mediaKey && !belongsToSession(mediaKey, target)) {
         res.status(404).send({ error: { code: 'unknown_media', message: 'Unknown media: upload it with POST /whatsapp/media for this connection' } });
         return;
     }
 
     if (resolved.value.meta) {
+        if (content.kind === 'poll') {
+            res.status(400).send({ error: { code: 'unsupported_by_channel', message: 'Polls are only available on whatsapp-web connections' } });
+            return;
+        }
         const result = await sendThroughMeta(resolved.value, { messageId, to, content, replyTo, tag });
         if (result.kind === 'unsupported') {
             res.status(400).send({ error: { code: 'unsupported_by_channel', message: result.message } });

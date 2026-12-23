@@ -10,7 +10,8 @@ import type { MetaChannelTarget } from './channels.js';
 import type { ChannelTemplateContent, WhatsAppMediaRef, WhatsAppMessageContent, WhatsAppTemplateMessage } from '@nangohq/types';
 import type { Result } from '@nangohq/utils';
 
-export type MetaMessageContent = WhatsAppMessageContent | ChannelTemplateContent;
+/** Polls are whatsapp-web only: the controller refuses them on the Meta channels. */
+export type MetaMessageContent = Exclude<WhatsAppMessageContent, { kind: 'poll' }> | ChannelTemplateContent;
 
 export interface MetaSendInput {
     messageId: string;
