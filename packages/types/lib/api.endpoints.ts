@@ -135,6 +135,7 @@ import type {
     PostPublicQuickstartIntegration
 } from './integration/api.js';
 import type { DeleteInvite, GetInvite, PostInvite } from './invitations/api.js';
+import type { PostPublicLlmMessage } from './llm/api.js';
 import type { GetOperation, PostInsights, SearchFilters, SearchMessages, SearchOperations } from './logs/api.js';
 import type { GetConnectionToolsMcp, PostConnectionToolsMcp } from './mcp/api.js';
 import type {
@@ -251,6 +252,7 @@ export type PublicApiEndpoints =
     | PostPublicWhatsAppGroupsSync
     | GetPublicWhatsAppStatus
     | PostPublicWhatsAppSessionImport
+    | PostPublicLlmMessage
     | GetPublicChannelTemplates
     | PostPublicChannelTemplate
     | DeletePublicChannelTemplate

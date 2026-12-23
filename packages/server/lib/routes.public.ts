@@ -80,6 +80,7 @@ import { getPublicIntegrationFunction } from './controllers/integrations/uniqueK
 import { getPublicIntegrationFunctions } from './controllers/integrations/uniqueKey/functions/getFunctions.js';
 import { getPublicIntegration } from './controllers/integrations/uniqueKey/getIntegration.js';
 import { patchPublicIntegration } from './controllers/integrations/uniqueKey/patchIntegration.js';
+import { postPublicLlmMessage } from './controllers/llm/postMessages.js';
 import { getConnectionToolsMcp, postConnectionToolsMcp, requireConnectionMcp } from './controllers/mcp/connectionTools.js';
 import { getPublicMetaWebhook, postPublicMetaWebhook } from './controllers/meta/webhook.js';
 import oauthController from './controllers/oauth.controller.js';
@@ -559,6 +560,9 @@ publicAPI
 publicAPI.route('/channels/window').get(envAuth, can('environment:whatsapp'), getPublicChannelWindow);
 publicAPI.route('/channels/costs').get(envAuth, can('environment:whatsapp'), getPublicChannelCosts);
 publicAPI.route('/whatsapp/sessions/import').post(envAuth, can('environment:whatsapp'), jsonContentTypeMiddleware, postPublicWhatsAppSessionImport);
+
+// LLM connector: one completion through an anthropic or openai connection, in one shape whatever the provider.
+publicAPI.route('/llm/messages').post(envAuth, can('environment:proxy'), jsonContentTypeMiddleware, postPublicLlmMessage);
 
 // Proxy
 publicAPI.route('/proxy{/*splat}').all(envAuth, can('environment:proxy'), upload.any(), allPublicProxy);

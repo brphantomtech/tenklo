@@ -853,6 +853,7 @@
                   "guides/platform/security",
                   "guides/platform/audit-trail",
                   "guides/platform/proxy-requests",
+                  "guides/platform/llm-connector",
                   "guides/platform/webhooks-from-nango",
                   "guides/platform/webhook-forwarding",
                   "guides/platform/common-issues",
