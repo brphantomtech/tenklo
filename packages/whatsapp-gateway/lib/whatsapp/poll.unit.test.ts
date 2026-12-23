@@ -26,9 +26,7 @@ const poll = (over: Partial<Extract<MessageContent, { kind: 'poll' }>['poll']> =
     kind: 'poll',
     poll: { name: 'Vem no sábado?', options: OPTIONS, selectableCount: 1, messageSecret: SECRET.toString('base64'), ...over }
 });
-const noMedia = async () => {
-    throw new Error('enquete não lê mídia');
-};
+const noMedia = () => Promise.reject(new Error('enquete não lê mídia'));
 
 /** Cifra um voto como o WhatsApp faz (a Baileys só tem a volta). */
 function encryptVote(selected: string[], creator: string, voter: string): proto.Message.IPollEncValue {
@@ -88,9 +86,9 @@ describe('enquete: envio', () => {
     });
 
     it('selectableCount maior que as opções é recusado', async () => {
-        const err = await buildMessageContent(poll({ selectableCount: 4 }), noMedia, 100).catch((e: unknown) => e);
-        expect(err).toBeInstanceOf(CommandError);
-        expect((err as CommandError).code).toBe('UNSUPPORTED_CONTENT');
+        const failure = await buildMessageContent(poll({ selectableCount: 4 }), noMedia, 100).catch((err: unknown) => err);
+        expect(failure).toBeInstanceOf(CommandError);
+        expect((failure as CommandError).code).toBe('UNSUPPORTED_CONTENT');
     });
 });
 
