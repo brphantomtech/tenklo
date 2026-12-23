@@ -1,0 +1,44 @@
+---
+title: 'Instagram Direct (messaging channel)'
+sidebarTitle: 'Instagram Direct (messaging channel)'
+description: 'Connect an Instagram professional account to receive and answer its Direct messages'
+---
+
+The `instagram-direct` integration connects an Instagram professional account that is linked to a Facebook Page, through Facebook Login. You then answer its Direct messages with the same `/channels` API as a [WhatsApp (QR code)](/api-integrations/whatsapp-web) number, and receive the same webhooks.
+
+Use [Instagram](/api-integrations/instagram) instead to call the Instagram API yourself through the proxy.
+
+## How it works
+
+1. Your user opens the Connect UI, picks the integration and logs in with Facebook. They share the Page linked to their Instagram account.
+2. Tenklo trades the token for a long-lived one and picks the Page linked to an Instagram professional account. Pass `page_id` in the connect session's `connection_config` to choose among several. Tenklo then subscribes your app to the Page and keeps the Page access token, which does not expire.
+3. The connection is created. Its `connection_config` holds `page_id`, `page_name`, `ig_user_id`, `ig_username` and `session_id`, and a `channel.status` `CONNECTED` webhook is sent.
+
+## Setup
+
+<Steps>
+    <Step id="meta-app" title="Set up the Meta app">
+    In the same Meta app as [WhatsApp (Cloud API)](/api-integrations/whatsapp-cloud), add the **Instagram** product, with the API setup that uses Facebook Login. Add Tenklo's OAuth callback URL to the Facebook Login _Valid OAuth redirect URIs_.
+    </Step>
+    <Step id="create-integration" title="Create the integration">
+    In Tenklo, go to _Integrations_ -> _Configure New Integration_ -> _Instagram Direct (messaging channel)_. Enter the app ID and app secret and a webhook verify token of your choice. The default scopes are `instagram_basic`, `instagram_manage_messages`, `pages_show_list`, `pages_manage_metadata` and `business_management`.
+    </Step>
+    <Step id="webhook" title="Set the webhook">
+    In the Meta app, under the Instagram webhooks, set the callback URL `https://<TENKLO-API>/meta/webhook/<ENVIRONMENT-UUID>/<INTEGRATION-ID>` with the same verify token. Subscribe to `messages`, `messaging_seen`, `message_reactions` and `messaging_postbacks`. Instagram has a single callback URL per app, so one Meta app serves one Tenklo environment.
+    </Step>
+</Steps>
+
+## API and webhooks
+
+The endpoints and webhooks of [WhatsApp (QR code)](/api-integrations/whatsapp-web#api) work the same way, under `/channels`, with `channelType: "INSTAGRAM"`. What differs:
+
+- `externalId` is the contact's Instagram-scoped id (IGSID), from a `message.received` webhook.
+- Instagram only lets a business answer. A message is allowed for 24 hours after the contact's last message. `GET /channels/window?external_id=` returns `{ open, expiresAt, humanAgentExpiresAt }`, and `message.received` carries `windowExpiresAt`.
+- With `"tag": "HUMAN_AGENT"`, a person can answer for up to 7 days after the contact's last message. This needs Meta's Human Agent permission.
+- `text`, `image`, `video`, `audio` and `document` are supported. Files have no caption, and templates and groups are not supported (`400 unsupported_by_channel`).
+- `message.status` reports `SENT`, when Instagram accepts the message, and `READ`. Instagram has no delivery receipts.
+- Reactions arrive as `message.received` with `content.kind: "reaction"`, and the reacted message in `quotedProviderMessageId`. Messages sent from the Instagram app arrive with `fromMe: true`.
+
+## Campaigns and triggers
+
+Instagram does not allow a business to message a person first, or to send marketing to people outside an open conversation. Triggers that answer a received message work. Campaigns can only reach contacts whose window is open, so check `GET /channels/window` before sending. Messages outside the window fail with `CHANNEL_SEND_RESTRICTED`.

@@ -5,6 +5,8 @@ import { defaultOperationExpiration } from '@nangohq/logs';
 import { configService, functionConfigService, getFunctionMaxConcurrency, getProvider, onEventScriptService } from '@nangohq/shared';
 
 import { envs } from '../../../env.js';
+import { META_CHANNEL_OF_PROVIDER } from '../../../meta/channels.js';
+import { offboardMetaConnection } from '../../../meta/onboarding.js';
 import { getOrchestrator } from '../../../utils/utils.js';
 import { GATEWAY_OF_PROVIDER, logoutGatewaySession } from '../../../whatsapp/gateway.js';
 import preConnectionExecute from '../pre-connection.js';
@@ -37,6 +39,14 @@ export async function preConnectionDeletion({
                 const loggedOut = await logoutGatewaySession({ tenantId: environment.uuid, connectionConfig: connection.connection_config, gateway });
                 if (loggedOut.isErr()) {
                     span.setTag('error', loggedOut.error);
+                }
+            }
+
+            // A deleted Meta channel connection stops receiving its WABA's (or Page's) webhooks.
+            if (integration && META_CHANNEL_OF_PROVIDER[integration.provider]) {
+                const offboarded = await offboardMetaConnection({ connection, provider: integration.provider });
+                if (offboarded.isErr()) {
+                    span.setTag('error', offboarded.error);
                 }
             }
 
